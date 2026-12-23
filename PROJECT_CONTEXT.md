@@ -29,6 +29,8 @@
 │       └── 00.webp … 95.webp   (96 watermark-free 1280×720 transition frames)
 └── src/
     ├── App.jsx
+    ├── BlackHoleCursor.css
+    ├── BlackHoleCursor.jsx
     ├── index.css
     ├── main.jsx
     ├── portfolio.md
@@ -75,7 +77,7 @@ Each section occupies one viewport (`100vh`) with **no intra-section scrolling**
 
 - **`index.html`** — Minimal HTML5 entry point (`Vaibhav Kalani`) mounting `/src/main.jsx` into `#root`.
 - **`vite.config.js`** — Minimal Vite config using `@vitejs/plugin-react`.
-- **`src/main.jsx`** — 4-line React entry mounting `<App />` in `StrictMode`.
+- **`src/main.jsx`** — React root entry mounting `<App />` and `<BlackHoleCursor />` inside `StrictMode`.
 - **`src/portfolio.md`** — Markdown file containing `# Vaibhav Kalani, Kalani Vaibhav` followed by six `## ` sections (`About and Education`, `Projects`, `Skills`, `Achievements`, `Community`, `Get in Touch`) with full descriptions, tech stacks, and links.
 - **`src/App.jsx`** — Free-scrolling depth-zoom stage with pre-decoded `<canvas>` frame playback and subtle edge-only snap:
   - Parses `src/portfolio.md?raw` on `/^## /m` into `sections` (`id`, `label`, `title`).
@@ -86,6 +88,10 @@ Each section occupies one viewport (`100vh`) with **no intra-section scrolling**
   - **All 7 `<section>` layers:** Outgoing layers scale `1 → 2.5` and fade `1 → 0`; incoming layers scale `ENTER = 0.4 → 1` and fade `0 → 1` with smoothstep easing (`ease`) and exponential damping (`SMOOTH = 14`, `EPS = 5e-4`).
   - **Subtle edge-only snap:** No CSS `scroll-snap-type`. Users can scroll and stop freely anywhere mid-transition; only if scrolling stops within `SNAP_EDGE = 0.18` (18%) of a section boundary, a `120ms` idle timer (`SNAP_DELAY`) gently scrolls to rest on that section.
 - **`src/index.css`** — 13-line stylesheet covering smooth anchor scrolling, fixed centered `nav`, full-bleed `.bg` / `.hero` (`space1.jpg`) / `.about` (`about.jpg`) / `canvas.bg` (`object-fit: cover`), centered `main > section` grid layers, responsive `h1`, and `100vh` `.stop` markers.
+- **`src/BlackHoleCursor.jsx` & `src/BlackHoleCursor.css`** — Global single-unified-pixel-layer Black Hole Cursor mounted at app root:
+  - **Chromium optical lensing:** Precomputes a `260×260` two-zone radial displacement map once on mount into a PNG Data URI for `<filter id="blackhole-lens">` (`<feImage>` + `<feDisplacementMap>` via `backdrop-filter: url(#blackhole-lens)`). Zone 1 (`u <= 0.42`) applies negative radial displacement (peaking at `-1.0` at `u0 ≈ 0.123`, cubic falloff to `0`) to wrap/mush covered pixels around the `32px` `#000` event horizon; Zone 2 (`0.42 < u < 0.96`) applies subtle positive displacement (peaking `+0.25` near `u ≈ 0.58`, smoothstep window to exact `0` at `u = 0.96`) to bend nearby content gently inward with zero outer seam.
+  - **Safari / Firefox fallback:** Detects non-Chromium / unsupported SVG `backdrop-filter` and switches `.bh-lens` to a radial-masked CSS `backdrop-filter: contrast(1.12) brightness(1.08) blur(1.5px)` halo while keeping identical core, monochrome photon rim (`.bh-rim` + crisp `1px` edge), zero-lag `3px` `mix-blend-mode: difference` precision dot, and physics.
+  - **Physics & guards:** Single `requestAnimationFrame` loop (sleeps when settled) using GPU `translate3d`/`rotate`/`scale`, frame-rate-independent lerp (`~0.16`) with velocity elongation (`scaleX ≤ 1.12`, `scaleY ≥ 0.90`), interactive element hover expansion (`32px → 44px`, displacement scale `38 → 52`), `220ms` damped click gravitational pulse (`-18%` core dip, `+18` scale spike), viewport edge fade, `(hover: hover) and (pointer: fine)` touch guard, and `prefers-reduced-motion: reduce` support.
 - **Media Assets:**
   - `src/assets/space1.jpg` — Hero background (16:9, ~235 KB).
   - `src/assets/about.jpg` — About and Education background (16:9, ~129 KB).
@@ -95,6 +101,6 @@ Each section occupies one viewport (`100vh`) with **no intra-section scrolling**
 
 ## 5. Current State & Notes
 
-- **Implemented:** Compact React + Vite setup, `src/portfolio.md`, 7-section viewport layout, top-centered nav bar, Section 1 hero (`space1.jpg`), Section 2 background (`about.jpg`), stutter-free `<canvas>` WebP frame sequence transition between Hero and About, free smooth scrolling with subtle 18% edge-only snap, and depth-zoom transitions across all sections.
+- **Implemented:** Compact React + Vite setup, `src/portfolio.md`, 7-section viewport layout, top-centered nav bar, Section 1 hero (`space1.jpg`), Section 2 background (`about.jpg`), stutter-free `<canvas>` WebP frame sequence transition between Hero and About, free smooth scrolling with subtle 18% edge-only snap, depth-zoom transitions across all sections, and global `BlackHoleCursor`.
 - **Not Yet Implemented (Intentional):** Sections 2–7 currently display only their heading placeholders while visual backgrounds and transitions are finalized; markdown bodies in `src/portfolio.md` are ready to wire in next.
 - **Privacy Note:** `src/portfolio.md` includes phone number `+91 9350498106` under `Get in Touch` — confirm before publishing that section publicly.
