@@ -24,12 +24,16 @@
 ├── package-lock.json
 ├── PROJECT_CONTEXT.md
 ├── vite.config.js
+├── public/
+│   └── frames/
+│       └── 00.webp … 95.webp   (96 watermark-free 1280×720 transition frames)
 └── src/
     ├── App.jsx
     ├── index.css
     ├── main.jsx
     ├── portfolio.md
     └── assets/
+        ├── about.jpg
         └── space1.jpg
 ```
 
@@ -55,12 +59,12 @@
 ## 4. Product Requirements & Architecture
 
 ### Seven Full-Viewport Sections
-Each section acts as a single `100vh` window with **no intra-section scrolling**:
+Each section occupies one viewport (`100vh`) with **no intra-section scrolling**:
 
 | # | Anchor ID | Nav Label | Heading / Focus |
 | --- | --- | --- | --- |
-| 1 | `#home` | Home | `Vaibhav Kalani, Kalani Vaibhav` (full-bleed `src/assets/space1.jpg` background) |
-| 2 | `#about-and-education` | About and Education | Professional summary & B.Tech. at LNMIIT (Expected 2027) |
+| 1 | `#home` | Home | `Vaibhav Kalani, Kalani Vaibhav` (`src/assets/space1.jpg` background) |
+| 2 | `#about-and-education` | About and Education | Professional summary & B.Tech. at LNMIIT (Expected 2027) (`src/assets/about.jpg` background) |
 | 3 | `#projects` | Projects | ZeroWaste, Dayflow, Raseed, Phanes |
 | 4 | `#skills` | Skills | Languages, CS fundamentals, backend, frontend, databases, AWS, tools |
 | 5 | `#achievements` | Achievements | Codeforces 1635 peak / 800+ DSA, Google Agentic AI Day, Codeforces problem authoring |
@@ -71,28 +75,26 @@ Each section acts as a single `100vh` window with **no intra-section scrolling**
 
 - **`index.html`** — Minimal HTML5 entry point (`Vaibhav Kalani`) mounting `/src/main.jsx` into `#root`.
 - **`vite.config.js`** — Minimal Vite config using `@vitejs/plugin-react`.
-- **`src/main.jsx`** — 5-line React entry mounting `<App />` in `StrictMode`.
+- **`src/main.jsx`** — 4-line React entry mounting `<App />` in `StrictMode`.
 - **`src/portfolio.md`** — Markdown file containing `# Vaibhav Kalani, Kalani Vaibhav` followed by six `## ` sections (`About and Education`, `Projects`, `Skills`, `Achievements`, `Community`, `Get in Touch`) with full descriptions, tech stacks, and links.
-- **`src/App.jsx`** — Compact single-component app:
-  - Imports `src/portfolio.md?raw` and splits on `/^## /m` to build `sections` (`id`, `label`, `title`), labeling index `0` as `Home` (`#home`) and slugifying all `## ` headings.
-  - Renders `<nav>` with anchor links, `<main ref={stage}>` holding all seven `<section>` layers stacked with `zIndex: sections.length - i` (`<h1>` for hero, `<h2>` placeholders for Sections 2–7), and seven `<div className="stop" />` scroll-snap targets.
-  - Runs a `useEffect` scroll loop over `stage.current.children`:
-    - Outgoing layer (`d >= 0`) scales `1 → LEAVE` (`2.5`) and fades `1 → 0`; incoming layer (`d < 0`) scales `ENTER → 1` (`0.4 → 1`) and fades `0 → 1` using smoothstep easing `a * a * (3 - 2 * a)` and `scale3d(...)`.
-    - Layers with `Math.abs(d) >= 1` are hidden; only the active layer (`Math.abs(d) < 0.5`) receives pointer events.
-    - Exponential `requestAnimationFrame` damper (`SMOOTH = 6`, `EPS = 5e-4`) glides `cur` toward `scrollY / innerHeight` and sleeps once settled.
-- **`src/index.css`** — Compact 10-line stylesheet:
-  - `html`: `scroll-snap-type: y mandatory; scroll-behavior: smooth;`.
-  - `body`: black background, white text, `system-ui, sans-serif`.
-  - `nav`: fixed top-centered flex bar (`z-index: 99`, `gap: 1.5rem`, `padding: 1.25rem`).
-  - `main` & `main > section`: fixed full-viewport stage with centered grid layers (`will-change: transform, opacity`); `main > section:first-child` sets the full-bleed `url(./assets/space1.jpg)` hero background directly in CSS.
-  - `h1`: responsive `clamp(2rem, 6vw, 5rem)` hero heading.
-  - `.stop`: `height: 100vh; scroll-snap-align: start;`.
-- **`src/assets/space1.jpg`** — Full-bleed space/nebula hero background image (~235 KB).
+- **`src/App.jsx`** — Free-scrolling depth-zoom stage with pre-decoded `<canvas>` frame playback and subtle edge-only snap:
+  - Parses `src/portfolio.md?raw` on `/^## /m` into `sections` (`id`, `label`, `title`).
+  - Preloads and async-decodes all 96 WebP frames from `public/frames/00.webp`…`95.webp` via `new Image()` + `img.decode()`.
+  - Renders `<nav>` anchor links, `<main ref={stage}>` containing `.bg.hero`, `.bg.about`, `<canvas className="bg" width={1280} height={720}>`, and the seven `<section>` layers (`zIndex: sections.length - i + 2`), plus seven `100vh` `.stop` divs.
+  - **Hero ↔ About (`0 < p < 1`):** Draws the matching pre-decoded WebP frame onto `<canvas>` (`ctx.drawImage`, zero video seeking) with a 6% (`FADE = 0.06`) crossfade into static `space1.jpg` (`p = 0`) and `about.jpg` (`p = 1`).
+  - **About → Projects (`1 < p < 2`):** `.bg.about` scales outward (`1 → LEAVE = 2.5`) and fades in lockstep with Section 2's heading.
+  - **All 7 `<section>` layers:** Outgoing layers scale `1 → 2.5` and fade `1 → 0`; incoming layers scale `ENTER = 0.4 → 1` and fade `0 → 1` with smoothstep easing (`ease`) and exponential damping (`SMOOTH = 14`, `EPS = 5e-4`).
+  - **Subtle edge-only snap:** No CSS `scroll-snap-type`. Users can scroll and stop freely anywhere mid-transition; only if scrolling stops within `SNAP_EDGE = 0.18` (18%) of a section boundary, a `120ms` idle timer (`SNAP_DELAY`) gently scrolls to rest on that section.
+- **`src/index.css`** — 13-line stylesheet covering smooth anchor scrolling, fixed centered `nav`, full-bleed `.bg` / `.hero` (`space1.jpg`) / `.about` (`about.jpg`) / `canvas.bg` (`object-fit: cover`), centered `main > section` grid layers, responsive `h1`, and `100vh` `.stop` markers.
+- **Media Assets:**
+  - `src/assets/space1.jpg` — Hero background (16:9, ~235 KB).
+  - `src/assets/about.jpg` — About and Education background (16:9, ~129 KB).
+  - `public/frames/00.webp` … `95.webp` — 96 watermark-free 1280×720 WebP frames (~5.37 MB total) extracted directly from the Hero → About wormhole transition video using silhouette-masked `removelogo` inpainting.
 
 ---
 
 ## 5. Current State & Notes
 
-- **Implemented:** Ultra-compact React + Vite setup (`src/App.jsx`, `src/index.css`, `src/main.jsx`), `src/portfolio.md`, 7-section viewport layout, top-centered nav bar, Section 1 hero with space background, and smoothed depth-zoom scroll transition.
-- **Not Yet Implemented (Intentional):** Sections 2–7 intentionally show only their headings for now while focus stays on Section 1 and section placement; content bodies from `src/portfolio.md` are ready to be wired in next.
+- **Implemented:** Compact React + Vite setup, `src/portfolio.md`, 7-section viewport layout, top-centered nav bar, Section 1 hero (`space1.jpg`), Section 2 background (`about.jpg`), stutter-free `<canvas>` WebP frame sequence transition between Hero and About, free smooth scrolling with subtle 18% edge-only snap, and depth-zoom transitions across all sections.
+- **Not Yet Implemented (Intentional):** Sections 2–7 currently display only their heading placeholders while visual backgrounds and transitions are finalized; markdown bodies in `src/portfolio.md` are ready to wire in next.
 - **Privacy Note:** `src/portfolio.md` includes phone number `+91 9350498106` under `Get in Touch` — confirm before publishing that section publicly.
