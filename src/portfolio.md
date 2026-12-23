@@ -1,23 +1,13 @@
 # Vaibhav Kalani, Kalani Vaibhav
 
-## About
+## About and Education
 
 Computer and Communication Engineering undergraduate (2027) with hands-on experience building full-stack applications, RESTful backend services, role-based access workflows, database-backed systems, and AI-powered applications. Strong programming fundamentals demonstrated through 800+ DSA problems and a 1635 peak Codeforces rating.
 
-## Education
+### Education
 
 **B.Tech. in Computer and Communication Engineering** — Expected 2027\
 LNMIIT, Rajasthan
-
-## Skills
-
-- **Programming Languages:** C++, Python, JavaScript, C, x86 Assembly
-- **CS Fundamentals:** DSA, OOPs, DBMS, OS, System Design
-- **Backend and APIs:** Node.js, Express.js, RESTful APIs, JWT Authentication, Role-Based Access Control
-- **Frontend:** React.js, Vite, HTML, CSS
-- **Databases:** MongoDB, MongoDB Atlas, Mongoose, MySQL, SQL
-- **Cloud and AWS:** AWS SAM, Lambda, DynamoDB, API Gateway, Cognito, Step Functions, SNS, Amplify
-- **Tools and Platforms:** Git, GitHub, Linux, WSL, NASM, Make, Vercel, Render
 
 ## Projects
 
@@ -63,17 +53,27 @@ LNMIIT, Rajasthan
 
 *Technologies:* x86 Assembly, NASM, BIOS Interrupts, FAT12, Make
 
+## Skills
+
+- **Programming Languages:** C++, Python, JavaScript, C, x86 Assembly
+- **CS Fundamentals:** DSA, OOPs, DBMS, OS, System Design
+- **Backend and APIs:** Node.js, Express.js, RESTful APIs, JWT Authentication, Role-Based Access Control
+- **Frontend:** React.js, Vite, HTML, CSS
+- **Databases:** MongoDB, MongoDB Atlas, Mongoose, MySQL, SQL
+- **Cloud and AWS:** AWS SAM, Lambda, DynamoDB, API Gateway, Cognito, Step Functions, SNS, Amplify
+- **Tools and Platforms:** Git, GitHub, Linux, WSL, NASM, Make, Vercel, Render
+
 ## Achievements
 
 - Peak Codeforces rating **1635** ([profile](https://codeforces.com/profile/TunTunMausii)); solved **800+** DSA problems across LeetCode, GFG, and Codeforces.
 - Shortlisted for **Google Agentic AI Day** (**700+/9,100+** teams); competed with **2,100+** developers in Bengaluru.
 - Authored original problems for a collegiate Codeforces contest ([contest link](https://codeforces.com/contests/546417)).
 
-## Leadership
+## Community
 
 - **Coordinator**, Cybros — Competitive Programming Club, LNMIIT.
 
-## Contact
+## Get in Touch
 
 - Email: [23ucc609@lnmiit.ac.in](mailto:23ucc609@lnmiit.ac.in)
 - Phone: +91 9350498106
