@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import md from './portfolio.md?raw'
 import './index.css'
 
-const FRAMES = 96, BRIDGES = 2, BGS = ['s0', 's1', 's2']
+const FRAMES = 96, BRIDGES = 3, BGS = ['s0', 's1', 's2', 's3']
 const LEAVE = 2.5, ENTER = 0.4, SMOOTH = 14, FADE = 0.06, SNAP_EDGE = 0.18, SNAP_DELAY = 120, EPS = 5e-4
 const ease = (t) => t * t * (3 - 2 * t)
 
