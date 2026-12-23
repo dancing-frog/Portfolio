@@ -4,10 +4,9 @@ import './BlackHoleCursor.css'
 const FIELD_SIZE = 184
 const R_MAX = FIELD_SIZE / 2
 const REST_DIAMETER = 32
-const HOVER_DIAMETER = 44
-const HOVER_CORE_SCALE = HOVER_DIAMETER / REST_DIAMETER
+const REST_RADIUS = REST_DIAMETER / 2
 
-const U0 = (REST_DIAMETER / 2) / R_MAX
+const U0 = REST_RADIUS / R_MAX
 const U_MID = 0.44
 const U_EDGE = 0.94
 const ZONE1_EXP = 2.4
@@ -15,20 +14,28 @@ const ZONE2_PEAK = 0.42
 const ZONE2_PEAK_FRAC = 0.32
 
 const BASE_SCALE = 56
-const HOVER_SCALE = 76
-const PULSE_SCALE_SPIKE = 32
-const INTERACTIVE_PULSE_SCALE_SPIKE = 54
+const PULSE_SCALE_SPIKE = 34
 const PULSE_CORE_DIP = 0.24
-const INTERACTIVE_PULSE_CORE_DIP = 0.34
-const PULSE_DURATION_MS = 340
-const PULSE_NORM = 0.31
+const SNAP_PULSE_DIP = 0.15
+const PULSE_DURATION_MS = 400
 
-const FOLLOW_LERP = 0.16
-const HOVER_LERP = 0.18
-const STRETCH_LERP = 0.18
+const SNAP_PROXIMITY_PX = 26
+const SNAP_RELEASE_PX = 34
+const SNAP_PAD_X = 16
+const SNAP_PAD_Y = 10
+const SNAP_CORNER_RADIUS = 8
+const SNAP_MAX_W = 320
+const SNAP_MAX_H = 96
+const SNAP_MAGNET_DRIFT = 0.08
+const CLICK_DRAG_MAX_PX = 6
+
+const FOLLOW_LERP = 0.45
+const SNAP_POS_LERP = 0.65
+const SNAP_MORPH_LERP = 0.58
+const STRETCH_LERP = 0.38
 const MAX_STRETCH_X = 0.12
 const MAX_STRETCH_Y = 0.10
-const STRETCH_SPEED_REF = 28
+const STRETCH_SPEED_REF = 30
 const SETTLE_EPS = 0.002
 
 const INTERACTIVE_SELECTOR =
@@ -98,12 +105,68 @@ function supportsSvgBackdropFilter() {
 function pulseEnvelope(elapsedMs) {
   if (elapsedMs < 0 || elapsedMs >= PULSE_DURATION_MS) return 0
   const t = elapsedMs / PULSE_DURATION_MS
-  const raw = Math.exp(-2.8 * t) * Math.sin(1.65 * Math.PI * t) * (1 - t)
-  return clamp(raw / PULSE_NORM, -0.42, 1)
+  const primary = Math.sin(Math.PI * Math.pow(t, 0.52)) * Math.pow(1 - t, 0.6) / 0.82
+  const echo = t > 0.25 ? Math.sin(Math.PI * ((t - 0.25) / 0.75)) * 0.28 * (1 - t) : 0
+  return clamp(primary + echo, 0, 1)
+}
+
+function paintShockRing(el, progress, maxPad, maxOpacity, origin) {
+  if (!el) return
+  if (progress <= 0 || progress >= 1) {
+    el.style.opacity = '0'
+    return
+  }
+  const eased = 1 - Math.pow(1 - progress, 2.2)
+  const pad = -2 + eased * (maxPad + 2)
+  el.style.width = `${(origin.w + pad * 2).toFixed(2)}px`
+  el.style.height = `${(origin.h + pad * 2).toFixed(2)}px`
+  el.style.borderRadius = `${(origin.r + pad).toFixed(2)}px`
+  el.style.transform = `translate3d(${origin.x.toFixed(2)}px, ${origin.y.toFixed(2)}px, 0) translate(-50%, -50%)`
+  el.style.opacity = (maxOpacity * Math.pow(1 - progress, 1.45)).toFixed(3)
 }
 
 function matchesFinePointer() {
   return typeof window !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches
+}
+
+function distToRect(px, py, rect) {
+  const dx = Math.max(rect.left - px, 0, px - rect.right)
+  const dy = Math.max(rect.top - py, 0, py - rect.bottom)
+  return Math.hypot(dx, dy)
+}
+
+function findNearestSnapTarget(px, py, currentEl) {
+  let bestEl = null
+  let bestDist = Infinity
+  const nodes = document.querySelectorAll(INTERACTIVE_SELECTOR)
+  for (let i = 0; i < nodes.length; i += 1) {
+    const el = nodes[i]
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0 || rect.width > SNAP_MAX_W || rect.height > SNAP_MAX_H) {
+      continue
+    }
+    const maxDist = el === currentEl ? SNAP_RELEASE_PX : SNAP_PROXIMITY_PX
+    const dist = distToRect(px, py, rect)
+    if (dist > maxDist || dist >= bestDist) continue
+    const cs = getComputedStyle(el)
+    if (cs.visibility === 'hidden' || cs.pointerEvents === 'none' || cs.opacity === '0') continue
+    bestDist = dist
+    bestEl = el
+  }
+  return bestEl
+}
+
+function getSnapGeometry(el) {
+  if (!el || !el.isConnected) return null
+  const rect = el.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0 || rect.width > SNAP_MAX_W || rect.height > SNAP_MAX_H) {
+    return null
+  }
+  const w = Math.max(REST_DIAMETER, rect.width + SNAP_PAD_X)
+  const h = Math.max(REST_DIAMETER, rect.height + SNAP_PAD_Y)
+  const parsedRadius = parseFloat(getComputedStyle(el).borderRadius) || 0
+  const r = parsedRadius > 0 ? Math.min(h / 2, parsedRadius + 2) : SNAP_CORNER_RADIUS
+  return { cx: rect.left + rect.width / 2, cy: rect.top + rect.height / 2, w, h, r }
 }
 
 export default function BlackHoleCursor() {
@@ -146,29 +209,41 @@ export default function BlackHoleCursor() {
     let prevTime = 0
     let initialized = false
     let visible = false
-    let hovered = false
+    let hoverEl = null
 
     let rawX = -FIELD_SIZE
     let rawY = -FIELD_SIZE
+    let downX = rawX
+    let downY = rawY
     let x = rawX
     let y = rawY
-    let hoverT = 0
+    let curW = REST_DIAMETER
+    let curH = REST_DIAMETER
+    let curR = REST_RADIUS
+    let snapT = 0
     let stretch = 0
     let angle = 0
+
     let pulseStart = -Infinity
-    let pulseInteractive = false
-    let pulseX = rawX
-    let pulseY = rawY
+    let pulseSnapped = false
+    const pulseOrigin = { x: rawX, y: rawY, w: REST_DIAMETER, h: REST_DIAMETER, r: REST_RADIUS }
     let lastScale = -1
 
     const setVisibility = (nextVisible) => {
       if (visible === nextVisible) return
       visible = nextVisible
-      const opacity = visible ? '1' : '0'
-      if (lensEl) lensEl.style.opacity = opacity
-      if (rimEl) rimEl.style.opacity = opacity
-      if (coreEl) coreEl.style.opacity = opacity
-      if (dotEl) dotEl.style.opacity = opacity
+      const baseOpacity = visible ? '1' : '0'
+      const showOptical = visible && !hoverEl
+      if (lensEl) {
+        lensEl.style.visibility = showOptical ? 'visible' : 'hidden'
+        lensEl.style.opacity = showOptical ? '1' : '0'
+      }
+      if (rimEl) {
+        rimEl.style.visibility = showOptical ? 'visible' : 'hidden'
+        rimEl.style.opacity = showOptical ? '1' : '0'
+      }
+      if (coreEl) coreEl.style.opacity = baseOpacity
+      if (dotEl) dotEl.style.opacity = baseOpacity
       if (!visible && shockEl) shockEl.style.opacity = '0'
     }
 
@@ -176,87 +251,117 @@ export default function BlackHoleCursor() {
       const dt = prevTime ? Math.min((now - prevTime) / 1000, 0.1) : 1 / 60
       prevTime = now
 
-      const followAlpha = reducedMotion ? 1 : 1 - Math.pow(1 - FOLLOW_LERP, dt * 60)
-      const hoverAlpha = reducedMotion ? 1 : 1 - Math.pow(1 - HOVER_LERP, dt * 60)
+      const snap = getSnapGeometry(hoverEl)
+      const isSnapped = Boolean(snap)
+      const targetX = snap ? snap.cx + (rawX - snap.cx) * SNAP_MAGNET_DRIFT : rawX
+      const targetY = snap ? snap.cy + (rawY - snap.cy) * SNAP_MAGNET_DRIFT : rawY
+      const targetW = snap ? snap.w : REST_DIAMETER
+      const targetH = snap ? snap.h : REST_DIAMETER
+      const targetR = snap ? snap.r : REST_RADIUS
+      const targetSnap = isSnapped ? 1 : 0
+
+      const posRate = isSnapped ? SNAP_POS_LERP : FOLLOW_LERP
+      const posAlpha = reducedMotion ? 1 : 1 - Math.pow(1 - posRate, dt * 60)
+      const morphAlpha = reducedMotion ? 1 : 1 - Math.pow(1 - SNAP_MORPH_LERP, dt * 60)
       const stretchAlpha = reducedMotion ? 1 : 1 - Math.pow(1 - STRETCH_LERP, dt * 60)
 
       const prevX = x
       const prevY = y
-      x += (rawX - x) * followAlpha
-      y += (rawY - y) * followAlpha
-      if (Math.hypot(rawX - x, rawY - y) < 0.08) {
-        x = rawX
-        y = rawY
-      }
+      x += (targetX - x) * posAlpha
+      y += (targetY - y) * posAlpha
+      curW += (targetW - curW) * morphAlpha
+      curH += (targetH - curH) * morphAlpha
+      curR += (targetR - curR) * morphAlpha
+      snapT += (targetSnap - snapT) * morphAlpha
+
+      if (Math.hypot(targetX - x, targetY - y) < 0.08) { x = targetX; y = targetY }
+      if (Math.abs(targetW - curW) < 0.08) curW = targetW
+      if (Math.abs(targetH - curH) < 0.08) curH = targetH
+      if (Math.abs(targetR - curR) < 0.08) curR = targetR
+      if (Math.abs(targetSnap - snapT) < SETTLE_EPS) snapT = targetSnap
 
       const stepNorm = Math.max(dt * 60, 0.25)
       const vx = (x - prevX) / stepNorm
       const vy = (y - prevY) / stepNorm
       const speed = Math.hypot(vx, vy)
-      if (!reducedMotion && speed > 0.35) angle = Math.atan2(vy, vx)
 
-      const targetStretch = reducedMotion ? 0 : Math.min(1, speed / STRETCH_SPEED_REF)
-      stretch += (targetStretch - stretch) * stretchAlpha
-      if (targetStretch === 0 && stretch < SETTLE_EPS) stretch = 0
-
-      const targetHover = hovered ? 1 : 0
-      hoverT += (targetHover - hoverT) * hoverAlpha
-      if (Math.abs(targetHover - hoverT) < SETTLE_EPS) hoverT = targetHover
+      // Zero out rotation & velocity stretch immediately when snapped so the highlight stays level horizontal.
+      if (isSnapped || snapT > 0.01) {
+        stretch = 0
+      } else {
+        if (!reducedMotion && speed > 0.35) angle = Math.atan2(vy, vx)
+        const targetStretch = reducedMotion ? 0 : Math.min(1, speed / STRETCH_SPEED_REF)
+        stretch += (targetStretch - stretch) * stretchAlpha
+        if (targetStretch === 0 && stretch < SETTLE_EPS) stretch = 0
+      }
 
       const elapsedPulse = reducedMotion ? PULSE_DURATION_MS : now - pulseStart
       const pulse = pulseEnvelope(elapsedPulse)
       const pulseActive = !reducedMotion && elapsedPulse >= 0 && elapsedPulse < PULSE_DURATION_MS
-      const coreDip = pulseInteractive ? INTERACTIVE_PULSE_CORE_DIP : PULSE_CORE_DIP
-      const scaleSpike = pulseInteractive ? INTERACTIVE_PULSE_SCALE_SPIKE : PULSE_SCALE_SPIKE
+      const coreDip = pulseSnapped ? SNAP_PULSE_DIP : PULSE_CORE_DIP
 
       const sx = 1 + stretch * MAX_STRETCH_X
       const sy = 1 - stretch * MAX_STRETCH_Y
-      const coreBase = 1 + hoverT * (HOVER_CORE_SCALE - 1)
-      const coreScale = coreBase * (1 - coreDip * pulse)
+      const pressScale = 1 - coreDip * pulse
       const rot = stretch > 0.005 ? ` rotate(${angle.toFixed(4)}rad)` : ''
-      const bodyTransform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)${rot}`
-      const coreTransform = `${bodyTransform} scale(${(coreScale * sx).toFixed(4)}, ${(coreScale * sy).toFixed(4)})`
+      const freeFactor = 1 - snapT
+
+      const pulseTint = pulseSnapped ? pulse : 0
+      const rChan = Math.round(snapT * (255 - pulseTint * 60))
+      const gChan = Math.round(snapT * (255 - pulseTint * 18))
+      const bChan = Math.round(snapT * 255)
+      const snapFill = 0.11 + pulseTint * 0.20
+      const fillAlpha = freeFactor + snapT * snapFill
 
       if (dotEl) {
         dotEl.style.transform = `translate3d(${rawX.toFixed(2)}px, ${rawY.toFixed(2)}px, 0)`
       }
+
+      const showOptical = visible && !isSnapped
       if (lensEl) {
-        lensEl.style.transform = `${bodyTransform} scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
+        lensEl.style.visibility = showOptical ? 'visible' : 'hidden'
+        lensEl.style.opacity = showOptical ? '1' : '0'
+        if (showOptical) {
+          lensEl.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)${rot} scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
+        }
       }
       if (rimEl) {
-        rimEl.style.transform = coreTransform
+        rimEl.style.visibility = showOptical ? 'visible' : 'hidden'
+        rimEl.style.opacity = showOptical ? '1' : '0'
+        if (showOptical) {
+          rimEl.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)${rot} scale(${(pressScale * sx).toFixed(4)}, ${(pressScale * sy).toFixed(4)})`
+        }
       }
       if (coreEl) {
-        coreEl.style.transform = coreTransform
-        coreEl.dataset.hover = hovered ? '1' : ''
-        coreEl.dataset.pulse = pulseActive && pulseInteractive ? '1' : ''
+        coreEl.style.width = `${curW.toFixed(2)}px`
+        coreEl.style.height = `${curH.toFixed(2)}px`
+        coreEl.style.borderRadius = `${curR.toFixed(2)}px`
+        coreEl.style.background = `rgba(${rChan}, ${gChan}, ${bChan}, ${fillAlpha.toFixed(3)})`
+        coreEl.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) translate(-50%, -50%)${rot} scale(${(pressScale * sx).toFixed(4)}, ${(pressScale * sy).toFixed(4)})`
+        coreEl.dataset.snap = isSnapped ? '1' : ''
       }
-      if (shockEl) {
-        if (pulseActive && visible) {
-          const p = elapsedPulse / PULSE_DURATION_MS
-          const eased = 1 - Math.pow(1 - p, 3)
-          const maxScale = pulseInteractive ? 2.8 : 1.9
-          const shockScale = coreBase * (0.9 + eased * (maxScale - 0.9))
-          const shockOpacity = (pulseInteractive ? 0.9 : 0.42) * Math.pow(1 - p, 1.5)
-          shockEl.style.transform = `translate3d(${pulseX.toFixed(2)}px, ${pulseY.toFixed(2)}px, 0) scale(${shockScale.toFixed(4)})`
-          shockEl.style.opacity = shockOpacity.toFixed(3)
-        } else {
-          shockEl.style.opacity = '0'
-        }
+
+      if (pulseActive && visible) {
+        paintShockRing(shockEl, elapsedPulse / PULSE_DURATION_MS, pulseSnapped ? 14 : 18, pulseSnapped ? 0.96 : 0.72, pulseOrigin)
+      } else if (shockEl) {
+        shockEl.style.opacity = '0'
       }
 
       if (useSvgLens && dispRef.current) {
-        const nextScale = BASE_SCALE + hoverT * (HOVER_SCALE - BASE_SCALE) + Math.max(0, pulse) * scaleSpike
-        if (Math.abs(nextScale - lastScale) > 0.05) {
+        const nextScale = isSnapped ? 0 : BASE_SCALE + pulse * PULSE_SCALE_SPIKE
+        if (nextScale !== lastScale) {
           dispRef.current.scale.baseVal = nextScale
           lastScale = nextScale
         }
       }
 
       const settled =
-        x === rawX &&
-        y === rawY &&
-        hoverT === targetHover &&
+        x === targetX &&
+        y === targetY &&
+        curW === targetW &&
+        curH === targetH &&
+        curR === targetR &&
+        snapT === targetSnap &&
         stretch === 0 &&
         !pulseActive
 
@@ -272,8 +377,8 @@ export default function BlackHoleCursor() {
       if (!raf) raf = requestAnimationFrame(applyFrame)
     }
 
-    const updateHover = (target) => {
-      hovered = target instanceof Element && Boolean(target.closest(INTERACTIVE_SELECTOR))
+    const refreshSnapTarget = (px, py) => {
+      hoverEl = findNearestSnapTarget(px, py, hoverEl)
     }
 
     const onPointerMove = (e) => {
@@ -288,14 +393,8 @@ export default function BlackHoleCursor() {
         x = rawX
         y = rawY
       }
-      updateHover(e.target)
+      refreshSnapTarget(rawX, rawY)
       setVisibility(true)
-      wake()
-    }
-
-    const onPointerOver = (e) => {
-      if (e.pointerType === 'touch') return
-      updateHover(e.target)
       wake()
     }
 
@@ -306,19 +405,32 @@ export default function BlackHoleCursor() {
       }
       rawX = e.clientX
       rawY = e.clientY
-      updateHover(e.target)
+      downX = rawX
+      downY = rawY
+      refreshSnapTarget(rawX, rawY)
       if (!reducedMotion) {
+        const snap = getSnapGeometry(hoverEl)
         pulseStart = performance.now()
-        pulseInteractive = hovered
-        pulseX = rawX
-        pulseY = rawY
+        pulseSnapped = Boolean(snap)
+        pulseOrigin.x = snap ? snap.cx : rawX
+        pulseOrigin.y = snap ? snap.cy : rawY
+        pulseOrigin.w = snap ? snap.w : REST_DIAMETER
+        pulseOrigin.h = snap ? snap.h : REST_DIAMETER
+        pulseOrigin.r = snap ? snap.r : REST_RADIUS
       }
       setVisibility(true)
       wake()
     }
 
+    const onClick = (e) => {
+      if (e.button !== 0 || !hoverEl || !hoverEl.isConnected) return
+      if (e.target instanceof Node && hoverEl.contains(e.target)) return
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > CLICK_DRAG_MAX_PX) return
+      hoverEl.click()
+    }
+
     const onMouseLeave = () => {
-      hovered = false
+      hoverEl = null
       setVisibility(false)
     }
 
@@ -330,25 +442,25 @@ export default function BlackHoleCursor() {
         x = rawX
         y = rawY
       }
+      refreshSnapTarget(rawX, rawY)
       setVisibility(true)
       wake()
     }
 
     const onBlur = () => {
-      hovered = false
+      hoverEl = null
       setVisibility(false)
     }
 
     const onScroll = () => {
       if (!visible) return
-      const el = document.elementFromPoint(rawX, rawY)
-      updateHover(el)
+      refreshSnapTarget(rawX, rawY)
       wake()
     }
 
     addEventListener('pointermove', onPointerMove, { passive: true })
-    addEventListener('pointerover', onPointerOver, { passive: true })
     addEventListener('pointerdown', onPointerDown, { passive: true })
+    addEventListener('click', onClick)
     addEventListener('scroll', onScroll, { passive: true })
     addEventListener('blur', onBlur)
     root.addEventListener('mouseleave', onMouseLeave)
@@ -359,8 +471,8 @@ export default function BlackHoleCursor() {
       root.classList.remove('bh-cursor-active')
       reducedQuery.removeEventListener('change', onMotionChange)
       removeEventListener('pointermove', onPointerMove)
-      removeEventListener('pointerover', onPointerOver)
       removeEventListener('pointerdown', onPointerDown)
+      removeEventListener('click', onClick)
       removeEventListener('scroll', onScroll)
       removeEventListener('blur', onBlur)
       root.removeEventListener('mouseleave', onMouseLeave)
