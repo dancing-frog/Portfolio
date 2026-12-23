@@ -5,8 +5,9 @@ nav { position: fixed; inset: 0 0 auto; z-index: 99; display: flex; justify-cont
 nav a { color: inherit; text-decoration: none; }
 main { position: fixed; inset: 0; overflow: hidden; }
 .bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; will-change: transform, opacity; }
-.hero { background: url(./assets/space1.jpg) center/cover no-repeat; }
-.about { background: url(./assets/about.jpg) center/cover no-repeat; }
+.s0 { background: url(./assets/space1.jpg) center/cover no-repeat; }
+.s1 { background: url(./assets/about.jpg) center/cover no-repeat; }
+.s2 { background: url(./assets/projects.jpg) center/cover no-repeat; }
 canvas.bg { z-index: 1; }
 main > section { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; text-align: center; will-change: transform, opacity; }
 h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
