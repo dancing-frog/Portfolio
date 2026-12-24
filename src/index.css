@@ -9,6 +9,7 @@ main { position: fixed; inset: 0; overflow: hidden; }
 .s1 { background: url(./assets/about.jpg) center/cover no-repeat; }
 .s2 { background: url(./assets/projects.jpg) center/cover no-repeat; }
 .s3 { background: url(./assets/skills.jpg) center/cover no-repeat; }
+.s4 { background: url(./assets/achievements.jpg) center/cover no-repeat; }
 canvas.bg { z-index: 1; }
 main > section { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; text-align: center; will-change: transform, opacity; }
 h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
