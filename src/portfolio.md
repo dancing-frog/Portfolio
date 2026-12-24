@@ -9,6 +9,10 @@ Computer and Communication Engineering undergraduate (2027) with hands-on experi
 **B.Tech. in Computer and Communication Engineering** — Expected 2027\
 LNMIIT, Rajasthan
 
+### Leadership
+
+- **Coordinator**, Cybros — Competitive Programming Club, LNMIIT.
+
 ## Projects
 
 ### ZeroWaste — Stopping food wastage
@@ -68,10 +72,6 @@ LNMIIT, Rajasthan
 - Peak Codeforces rating **1635** ([profile](https://codeforces.com/profile/TunTunMausii)); solved **800+** DSA problems across LeetCode, GFG, and Codeforces.
 - Shortlisted for **Google Agentic AI Day** (**700+/9,100+** teams); competed with **2,100+** developers in Bengaluru.
 - Authored original problems for a collegiate Codeforces contest ([contest link](https://codeforces.com/contests/546417)).
-
-## Community
-
-- **Coordinator**, Cybros — Competitive Programming Club, LNMIIT.
 
 ## Get in Touch
 

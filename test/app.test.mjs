@@ -20,6 +20,10 @@ async function loadComponent(relPath, reactImpl = React) {
     .replace(/import\.meta\.env\.BASE_URL/g, '"/"')
     .replace(/import\s+['"][^'"]+\.css['"];?/g, '')
     .replace(
+      /import\s+(\w+)\s+from\s+['"]\.\/assets\/([^'"]+)['"];?/g,
+      (_, id, file) => `const ${id} = "/assets/${file}";`,
+    )
+    .replace(
       /import\s+(\w+)\s+from\s+['"]\.\/portfolio\.md\?raw['"];?/g,
       (_, id) => `const ${id} = ${JSON.stringify(PORTFOLIO_MD)};`,
     )
@@ -208,7 +212,7 @@ function mountWithEffects(Component, refNodes) {
   }
 }
 
-test('App static markup renders 7 portfolio sections, 5 backgrounds, canvas, and 7 scroll stops', async () => {
+test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and 6 scroll stops', async () => {
   installBrowserEnv()
   const App = await loadComponent('src/App.jsx')
   const html = renderToStaticMarkup(createElement(App))
@@ -219,29 +223,36 @@ test('App static markup renders 7 portfolio sections, 5 backgrounds, canvas, and
     ['#projects', 'Projects'],
     ['#skills', 'Skills'],
     ['#achievements', 'Achievements'],
-    ['#community', 'Community'],
     ['#get-in-touch', 'Get in Touch'],
   ]
   for (const [href, label] of expectedLinks) {
     assert.ok(html.includes(`href="${href}">${label}</a>`), `Missing nav link ${href}`)
     assert.ok(html.includes(`id="${href.slice(1)}" class="stop"`), `Missing scroll stop ${href}`)
   }
+  assert.ok(!html.includes('#community'), 'Removed Community section should not render')
   for (let i = 0; i < 5; i += 1) {
     assert.ok(html.includes(`class="bg s${i}"`), `Missing background layer s${i}`)
   }
   assert.ok(html.includes('<canvas class="bg" width="1280" height="720"></canvas>'))
   assert.ok(html.includes('<h1>Vaibhav Kalani, Kalani Vaibhav</h1>'))
+  assert.ok(html.includes('class="s6"'))
+  assert.ok(html.includes('class="s6-moon"'))
+  assert.ok(html.includes('class="s6-rim"'))
+  assert.equal((html.match(/class="s6-star"/g) ?? []).length, 3)
+  assert.ok(html.includes('class="s6-cat"'))
 })
 
-test('App scroll stage drives canvas bridge crossfade, unbridged outward zoom, and cleanup', async () => {
+test('App scroll stage drives canvas bridge crossfade, transform-only space6 choreography, and cleanup', async () => {
   const env = installBrowserEnv()
   const bgs = Array.from({ length: 5 }, () => makeStyleElement('div'))
   let drawnCount = 0
   const canvas = makeStyleElement('canvas', {
     getContext: () => ({ drawImage: () => { drawnCount += 1 } }),
   })
-  const secs = Array.from({ length: 7 }, () => makeStyleElement('section'))
-  const stageNode = { children: [...bgs, canvas, ...secs] }
+  const s6Layers = Array.from({ length: 6 }, () => makeStyleElement('div'))
+  const space6Node = makeStyleElement('div', { children: s6Layers })
+  const secs = Array.from({ length: 6 }, () => makeStyleElement('section'))
+  const stageNode = { children: [...bgs, canvas, space6Node, ...secs] }
 
   const harness = mountWithEffects(null, [stageNode])
   const App = await loadComponent('src/App.jsx', harness.fakeReact)
@@ -250,6 +261,7 @@ test('App scroll stage drives canvas bridge crossfade, unbridged outward zoom, a
 
   // Initial rest on section 0 (Hero)
   assert.equal(canvas.style.visibility, 'hidden')
+  assert.equal(space6Node.style.visibility, 'hidden')
   assert.equal(bgs[0].style.visibility, 'visible')
   assert.equal(secs[0].style.visibility, 'visible')
   assert.equal(secs[1].style.visibility, 'hidden')
@@ -261,13 +273,36 @@ test('App scroll stage drives canvas bridge crossfade, unbridged outward zoom, a
   assert.equal(canvas.style.visibility, 'visible')
   assert.ok(drawnCount > 0, 'Expected canvas frame blit during bridge')
 
-  // Scroll into unbridged transition 4.5 (Achievements -> Community)
-  env.setScrollY(4500)
+  // Scroll into space5 -> space6 transition at 20% (Stage 1 sky wipe active, Achievements stays 100% opaque)
+  env.setScrollY(4200)
   env.emitWindow('scroll')
-  for (let i = 0; i < 40; i += 1) env.advanceFrame(16.67)
+  for (let i = 0; i < 50; i += 1) env.advanceFrame(16.67)
   assert.equal(canvas.style.visibility, 'hidden')
+  assert.equal(space6Node.style.visibility, 'visible')
+  assert.equal(space6Node.style.opacity, undefined, 'space6 must never use opacity fading')
   assert.equal(bgs[4].style.visibility, 'visible')
-  assert.match(bgs[4].style.transform, /scale3d\(1\.75/)
+  assert.equal(bgs[4].style.opacity, 1, 'Achievements (space5) must stay 100% opaque under sky wipe')
+  assert.match(s6Layers[0].style.transform, /translate3d\(/)
+
+  // Scroll to settled Get in Touch (p = 5.0): all 4 stages landed at exact final positions
+  env.setScrollY(5000)
+  env.emitWindow('scroll')
+  for (let i = 0; i < 60; i += 1) env.advanceFrame(16.67)
+  assert.equal(bgs[4].style.visibility, 'hidden')
+  assert.equal(s6Layers[0].style.transform, 'translate3d(0.000%, 0, 0)')
+  assert.equal(s6Layers[1].style.transform, 'translate3d(-50.000%, 0.000%, 0)')
+  assert.equal(s6Layers[5].style.transform, 'translate3d(calc(-50% + 0.00vw), 0, 0)')
+  for (const layer of s6Layers) {
+    assert.equal(layer.style.opacity, undefined, 'No space6 child layer may fade opacity')
+  }
+
+  // Reverse scroll back to Achievements (p = 4.0): cleanly restores Achievements and hides space6
+  env.setScrollY(4000)
+  env.emitWindow('scroll')
+  for (let i = 0; i < 60; i += 1) env.advanceFrame(16.67)
+  assert.equal(space6Node.style.visibility, 'hidden')
+  assert.equal(bgs[4].style.visibility, 'visible')
+  assert.equal(bgs[4].style.opacity, 1)
 
   harness.unmount()
   assert.equal(env.listeners.get('scroll')?.size ?? 0, 0)

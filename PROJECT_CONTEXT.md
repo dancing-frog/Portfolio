@@ -39,9 +39,13 @@
 │   └── assets/
 │       ├── about.jpg
 │       ├── achievements.jpg
+│       ├── cat.png
+│       ├── moon.png
 │       ├── projects.jpg
 │       ├── skills.jpg
-│       └── space1.jpg
+│       ├── space1.jpg
+│       ├── space6bg.jpg
+│       └── star.png
 └── test/
     └── app.test.mjs
 ```
@@ -63,40 +67,41 @@
 
 ## 4. Product Requirements & Architecture
 
-### Seven Full-Viewport Sections
+### Six Full-Viewport Sections
 Each section occupies one viewport (`100vh`) with **no intra-section scrolling**:
 
-| # | Anchor ID | Nav Label | Heading / Focus |
+| # | Anchor ID | Nav Label | Heading / Visual Scene |
 | --- | --- | --- | --- |
 | 1 | `#home` | Home | `Vaibhav Kalani, Kalani Vaibhav` (`src/assets/space1.jpg`) |
-| 2 | `#about-and-education` | About and Education | Professional summary & B.Tech. at LNMIIT (`src/assets/about.jpg`) |
-| 3 | `#projects` | Projects | ZeroWaste, Dayflow, Raseed, Phanes (`src/assets/projects.jpg`) |
+| 2 | `#about-and-education` | About and Education | Summary, B.Tech. at LNMIIT, & Coordinator, Cybros (`src/assets/about.jpg`) |
+| 3 | `#projects` | Projects | ZeroWaste, Dayflow, Raseed, Phanes (`src/assets/projects.jpg` — watermark cleaned) |
 | 4 | `#skills` | Skills | Languages, CS fundamentals, backend, frontend, databases, AWS, tools (`src/assets/skills.jpg`) |
 | 5 | `#achievements` | Achievements | Codeforces 1635 peak / 800+ DSA, Google Agentic AI Day, contest problem authoring (`src/assets/achievements.jpg`) |
-| 6 | `#community` | Community | Coordinator, Cybros (Competitive Programming Club, LNMIIT) |
-| 7 | `#get-in-touch` | Get in Touch | Email, phone, LinkedIn, GitHub |
+| 6 | `#get-in-touch` | Get in Touch | Layered interactive cosmic moon & cat scene (`space6bg.jpg`, rotating `moon.png` + toggleable `.s6-moon-tint`, stationary SVG polygonal rim, 3 `star.png` layers, bottom-flush `cat.png`) |
 
 ### Latest Implementation Details by File
 
 - **`index.html` & `vite.config.js`** — Minimal HTML5 entry (`Vaibhav Kalani`) and Vite React config.
 - **`src/main.jsx`** — Loads `./index.css` once and mounts `<App />` + `<BlackHoleCursor />` inside `StrictMode`.
-- **`src/portfolio.md`** — `# Vaibhav Kalani, Kalani Vaibhav` followed by six `## ` sections with full copy, tech stacks, and URLs.
-- **`src/App.jsx`** — Generalized free-scrolling depth-zoom stage (`BG_COUNT = 5`, `BRIDGES = 4`, `FRAMES = 96`):
-  - Preloads bridge `0` immediately and bridges `1`–`3` after `150ms` (or on demand) from `public/frames/{bi}/00.webp`…`95.webp`.
-  - **Bridged intervals (`0 < p < 4`):** Blits pre-decoded WebP frames onto `<canvas width={1280} height={720}>` with a `6%` (`FADE = 0.06`) crossfade into static backgrounds (`space1.jpg` ↔ `about.jpg` ↔ `projects.jpg` ↔ `skills.jpg` ↔ `achievements.jpg`).
-  - **Unbridged transitions & section layers:** Shared `applyDepthZoom(el, distance)` scales outgoing layers `1 → LEAVE` (`2.5`) and incoming layers `ENTER` (`0.4`) `→ 1` with smoothstep easing and exponential damping (`SMOOTH = 14`, `EPS = 5e-4`).
-  - **Subtle edge-only snap:** Settles gently (`SNAP_DELAY = 120ms`) only when scrolling stops within `SNAP_EDGE = 0.18` (18%) of a section boundary.
-- **`src/BlackHoleCursor.jsx`** — Global single-unified-pixel-layer Black Hole Cursor:
-  - **Chromium optical lensing:** Caches a `184×184` (`Rmax = 92px`) two-zone radial displacement PNG Data URI once on first fine-pointer mount for `<filter id="blackhole-lens">` (`backdrop-filter: url(#blackhole-lens)`, base `scale = 56`). Zone 1 (`u ≤ 0.44`) wraps covered pixels around the `32px` `#000` event horizon; Zone 2 (`0.44 < u < 0.94`) pulls nearby content gently inward (`+0.42` peak) and decays to exact `0` at `u = 0.94`.
-  - **Safari / Firefox fallback:** Switches `.bh-lens` to a radial-masked CSS `backdrop-filter` halo while keeping identical core, `.bh-rim` photon edge, `.bh-shock` ring, zero-lag `3px` `.bh-dot`, and physics.
-  - **Physics & guards:** Snappy frame-rate-independent lerp (`0.45` free, `0.65` snapped, `0.58` morph), velocity stretch (cleared immediately on snap so highlights stay level horizontal), `26px`/`34px` proximity magnetic capture onto visible interactive elements (`≤ 320×96px`) as a borderless `8px`-radius translucent surface with distortion immediately disabled (`visibility: hidden`, `scale = 0`), magnetic margin click forwarding, `400ms` double-beat inward compression + `2px` cold/glassy prismatic `.bh-shock` glow ring, touch/coarse-pointer disablement, and `prefers-reduced-motion` support.
-- **`src/index.css`** — Unified global stylesheet for the viewport stage, `.s0`–`.s4` section backgrounds, and `.bh-*` cursor layers (including Safari `-webkit-` mask/backdrop-filter prefixes).
-- **`test/app.test.mjs`** — Zero-dependency characterization test suite (`node:test` + Vite `transformWithOxc`) verifying section parsing, scroll bridge/zoom transitions, displacement map pixel zones, proximity snap distortion cutoff, click pulse, reduced motion, and listener cleanup.
+- **`src/portfolio.md`** — `# Vaibhav Kalani, Kalani Vaibhav` followed by five `## ` sections (`About and Education` including Cybros coordinator role, `Projects`, `Skills`, `Achievements`, `Get in Touch`) with full copy, tech stacks, and URLs.
+- **`src/App.jsx`** — Free-scrolling cosmic stage (`BG_COUNT = 5`, `BRIDGES = 4`, `FRAMES = 96`, `SPACE6_START = 4`):
+  - **Bridged intervals (`0 < p < 4`):** Preloads bridge `0` immediately and bridges `1`–`3` after `150ms` (or on demand), blitting pre-decoded WebP frames onto `<canvas width={1280} height={720}>` with a `6%` (`FADE = 0.06`) crossfade into static backgrounds (`space1.jpg` ↔ `about.jpg` ↔ `projects.jpg` ↔ `skills.jpg` ↔ `achievements.jpg`).
+  - **Choreographed `Achievements` → `Get in Touch` transition (`4 < p <= 5`, strictly transform-only, ZERO opacity fading):**
+    - Keeps `achievements.jpg` 100% opaque and stationary until covered at `40%`.
+    - **Stage 1 (`0% → 40%`):** `.s6-bg` (`space6bg.jpg`) wipes horizontally from right (`translate3d(100%, 0, 0) → translate3d(0%, 0, 0)`).
+    - **Stage 2 (`18% → 68%`):** `.s6-dome` (continuously rotating `moon.png` on a `140s linear infinite` loop + toggleable `.s6-moon-tint` mineral color overlay + stationary inline SVG white polygonal rim) glides in together from bottom-right (`translate3d(45%, 65%, 0)` offset → centered dome at `top: 37.4%`, `width: 106.4%`).
+    - **Stage 3 (`42% → 85%`):** Three painted yellow stars (`star.png`) glide staggered with subtle rotation from top-left (`30%, 21%`), right (`81.5%, 41%`), and bottom-right (`57%, 76.5%`).
+    - **Stage 4 (`62% → 100%`):** Black cat (`cat.png`, `height: 37%`, `left: 30.5%`, flush to `bottom: 0`) glides smoothly along the bottom edge from the right in front of the moon.
+    - Cleanly reverses on scroll-up and respects `prefers-reduced-motion: reduce` (pauses moon rotation and snaps layers cleanly).
+  - **Section headings & subtle edge-only snap:** Shared `applyDepthZoom` scales headings `1 → 2.5` outward / `0.4 → 1` inward (`SMOOTH = 14`, `EPS = 5e-4`); settles gently (`SNAP_DELAY = 120ms`) only when scrolling stops within `SNAP_EDGE = 0.18` of a section boundary.
+- **`src/BlackHoleCursor.jsx`** — Global single-unified-pixel-layer Black Hole Cursor (`184×184` precomputed two-zone SVG `<feDisplacementMap>` on Chromium, radial-masked CSS fallback on Safari/Firefox, `26px`/`34px` proximity magnetic snap with horizontal lock & immediate distortion cutoff, `400ms` cold/glassy prismatic click pulse, touch & reduced-motion guards).
+- **`src/index.css`** — Unified global stylesheet for the viewport stage, `.s0`–`.s4` backgrounds, `.s6*` Get in Touch layered scene (including toggleable `.s6-moon-tint`, `@keyframes s6-spin`, and reduced-motion pause), and `.bh-*` cursor layers.
+- **`test/app.test.mjs`** — Zero-dependency characterization test suite (`node:test` + Vite `transformWithOxc`) verifying 6-section parsing, scroll bridges, transform-only 4-stage `space6` transition & reversal, displacement map pixel zones, proximity snap distortion cutoff, click pulse, reduced motion, and cleanup.
 
 ---
 
 ## 5. Current State & Notes
 
-- **Implemented:** Compact refactored codebase (`src/App.jsx`, `src/BlackHoleCursor.jsx`, `src/index.css`, `src/main.jsx`), `src/portfolio.md`, 7-section viewport layout, backgrounds & watermark-free 96-frame bridges for Sections 1–5, subtle 18% edge-only snap, global `BlackHoleCursor`, and automated characterization tests.
-- **Not Yet Implemented (Intentional):** Backgrounds/bridges for Sections 6–7 (if planned) and rendering markdown section bodies for Sections 2–7.
+- **Implemented:** Complete 6-section cosmic journey with watermark-free backgrounds & transitions across all 6 sections (Hero → About → Projects → Skills → Achievements → Get in Touch), global `BlackHoleCursor`, and automated characterization tests.
+- **Not Yet Implemented (Intentional):** Rendering markdown section bodies from `src/portfolio.md` inside Sections 2–6.
 - **Privacy Note:** `src/portfolio.md` includes phone number `+91 9350498106` under `Get in Touch` — confirm before publishing publicly.

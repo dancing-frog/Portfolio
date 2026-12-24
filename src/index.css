@@ -18,6 +18,23 @@ main > section { position: absolute; inset: 0; display: grid; place-items: cente
 h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
 .stop { height: 100vh; }
 
+/* Section 6 (Get in Touch) layered cosmic moon & cat scene — strictly transform-driven, zero opacity fade */
+.s6 { position: absolute; inset: 0; overflow: hidden; pointer-events: none; visibility: hidden; z-index: 2; }
+.s6-bg { position: absolute; inset: 0; background: url(./assets/space6bg.jpg) center/cover no-repeat; will-change: transform; }
+.s6-dome { position: absolute; left: 50%; top: 37.4%; width: 106.4%; aspect-ratio: 1 / 1; will-change: transform; }
+.s6-moon-wrap { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; isolation: isolate; }
+.s6-moon { width: 100%; height: 100%; display: block; border-radius: 50%; filter: contrast(1.06) brightness(0.96); animation: s6-spin 140s linear infinite; will-change: transform; }
+/* Toggleable mineral color tint (cool-blue maria & warm-gold highlands matching newfinal.png); set display: none for pure grayscale */
+.s6-moon-tint {
+  position: absolute; inset: 0; border-radius: 50%; mix-blend-mode: color; opacity: 0.35;
+  background: radial-gradient(ellipse 68% 58% at 50% 44%, #5c88c4 0%, #7d96b0 46%, #caa268 78%, #d4ab6a 100%);
+}
+.s6-rim { position: absolute; inset: -2.4%; width: 104.8%; height: 104.8%; overflow: visible; }
+.s6-star { position: absolute; height: auto; display: block; will-change: transform; }
+.s6-cat { position: absolute; bottom: 0; left: 30.5%; height: 37%; width: auto; display: block; will-change: transform; }
+@keyframes s6-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .s6-moon { animation-play-state: paused; } }
+
 .bh-svg-defs { position: fixed; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 .bh-lens, .bh-rim, .bh-shock, .bh-core, .bh-dot {
   position: fixed; top: 0; left: 0; pointer-events: none; opacity: 0; will-change: transform, opacity;
