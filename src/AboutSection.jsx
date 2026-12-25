@@ -7,22 +7,22 @@ function InlineSegments({ segments }) {
   )
 }
 
-function SubsectionCard({ heading, items }) {
+function AboutSubsection({ heading, items }) {
   return (
-    <article className="about-card about-card--credential">
-      <h3 className="about-card-label">{heading}</h3>
-      <div className="about-card-body">
+    <div className="about-subsection">
+      <h3 className="section-subheading">{heading}</h3>
+      <div className="about-subsection-body">
         {items.map((item, idx) =>
           item.type === 'bullet' ? (
-            <p key={idx} className="about-credential-line about-credential-line--bullet">
+            <p key={idx} className="about-item-line">
               <InlineSegments segments={item.lines[0]} />
             </p>
           ) : (
-            <div key={idx} className="about-credential-block">
+            <div key={idx} className="about-item-group">
               {item.lines.map((lineSegs, lineIdx) => (
                 <p
                   key={lineIdx}
-                  className={lineIdx === 0 ? 'about-credential-primary' : 'about-credential-meta'}
+                  className={lineIdx === 0 ? 'about-item-line' : 'about-item-meta'}
                 >
                   <InlineSegments segments={lineSegs} />
                 </p>
@@ -31,7 +31,7 @@ function SubsectionCard({ heading, items }) {
           ),
         )}
       </div>
-    </article>
+    </div>
   )
 }
 
@@ -40,39 +40,27 @@ export default function AboutSection({ title, markdown }) {
   const heading = parsed.title || title
 
   return (
-    <div className="about-stage">
-      <div className="about-col about-col--left">
-        <header className="about-header">
-          <span className="about-accent-rule" aria-hidden="true" />
-          <h2 className="about-title">{heading}</h2>
+    <div className="section-frame about-stage">
+      <div className="section-panel section-panel--about">
+        <header className="section-header">
+          <h2 className="section-heading">{heading}</h2>
         </header>
 
-        <article className="about-card about-card--bio">
+        <div className="about-bio">
           {parsed.summary.map((paragraph, idx) => (
             <p key={idx} className="about-summary">
               {paragraph}
             </p>
           ))}
+        </div>
 
-          {parsed.highlights.length > 0 ? (
-            <dl className="about-metrics">
-              {parsed.highlights.map((metric) => (
-                <div key={metric.label} className="about-metric">
-                  <dt className="about-metric-label">{metric.label}</dt>
-                  <dd className="about-metric-value">{metric.value}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : null}
-        </article>
-      </div>
-
-      <div className="about-focal-spacer" aria-hidden="true" />
-
-      <div className="about-col about-col--right">
-        {parsed.subsections.map((sub) => (
-          <SubsectionCard key={sub.heading} heading={sub.heading} items={sub.items} />
-        ))}
+        {parsed.subsections.length > 0 ? (
+          <div className="about-subsections">
+            {parsed.subsections.map((sub) => (
+              <AboutSubsection key={sub.heading} heading={sub.heading} items={sub.items} />
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   )

@@ -215,7 +215,7 @@ export default function App() {
             ) : s.id === 'about-and-education' ? (
               <AboutSection title={s.title} markdown={s.raw} />
             ) : (
-              <MarkdownSection title={s.title} markdown={s.raw} />
+              <MarkdownSection id={s.id} title={s.title} markdown={s.raw} />
             )}
           </section>
         ))}

@@ -267,7 +267,13 @@ test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and
   }
   assert.ok(html.includes('<canvas class="bg" width="1280" height="720"></canvas>'))
   assert.ok(html.includes('<h1>Vaibhav Kalani, Kalani Vaibhav</h1>'))
-  assert.ok(html.includes('class="about-stage"'))
+  assert.ok(html.includes('about-stage'))
+  assert.ok(html.includes('section-panel--about'))
+  assert.ok(html.includes('section-panel--projects'))
+  assert.ok(html.includes('role="tablist"'))
+  assert.ok(html.includes('section-panel--skills'))
+  assert.ok(html.includes('section-panel--achievements'))
+  assert.ok(html.includes('section-panel--contact'))
   assert.ok(html.includes('About and Education</h2>'))
   assert.ok(html.includes('Computer and Communication Engineering undergraduate (2027)'))
   assert.ok(html.includes('B.Tech. in Computer and Communication Engineering'))
@@ -732,10 +738,17 @@ test('parseAboutSection extracts summary, highlights, education, and leadership 
 })
 
 test('parseMarkdownSection parses headings, lists, bold, italic, and links across Projects, Skills, Achievements, and Get in Touch', async () => {
-  const { parseInlineNodes, parseMarkdownSection } = await import('../src/markdownSection.js')
+  const {
+    parseInlineNodes,
+    parseKeyValueList,
+    parseMarkdownSection,
+    parseProjectsSection,
+  } = await import('../src/markdownSection.js')
 
   assert.deepEqual(parseInlineNodes(''), [])
   assert.deepEqual(parseMarkdownSection(''), { title: '', blocks: [] })
+  assert.deepEqual(parseProjectsSection(''), { title: '', projects: [] })
+  assert.deepEqual(parseKeyValueList(''), { title: '', rows: [] })
   assert.deepEqual(parseInlineNodes('See **bold**, *em*, and [Link](https://example.com).'), [
     { type: 'text', value: 'See ' },
     { type: 'strong', value: 'bold' },
@@ -752,11 +765,25 @@ test('parseMarkdownSection parses headings, lists, bold, italic, and links acros
   assert.equal(projects.blocks.filter((b) => b.type === 'heading').length, 4)
   assert.equal(projects.blocks.filter((b) => b.type === 'list').length, 4)
 
+  const structuredProjects = parseProjectsSection(rawSections[2])
+  assert.deepEqual(
+    structuredProjects.projects.map((p) => p.shortName),
+    ['ZeroWaste', 'Dayflow', 'Raseed', 'Phanes'],
+  )
+  assert.equal(structuredProjects.projects[0].links.length, 3)
+  assert.equal(structuredProjects.projects[0].bullets.length, 3)
+  assert.equal(structuredProjects.projects[0].technologies?.label, 'Technologies:')
+  assert.equal(structuredProjects.projects[1].bullets.length, 5)
+
   const skills = parseMarkdownSection(rawSections[3])
   assert.equal(skills.title, 'Skills')
   assert.equal(skills.blocks.length, 1)
   assert.equal(skills.blocks[0].type, 'list')
   assert.equal(skills.blocks[0].items.length, 7)
+
+  const structuredSkills = parseKeyValueList(rawSections[3])
+  assert.equal(structuredSkills.rows.length, 7)
+  assert.equal(structuredSkills.rows[0].label, 'Programming Languages:')
 
   const achievements = parseMarkdownSection(rawSections[4])
   assert.equal(achievements.title, 'Achievements')
@@ -765,5 +792,9 @@ test('parseMarkdownSection parses headings, lists, bold, italic, and links acros
   const contact = parseMarkdownSection(rawSections[5])
   assert.equal(contact.title, 'Get in Touch')
   assert.equal(contact.blocks[0].items.length, 4)
+
+  const structuredContact = parseKeyValueList(rawSections[5])
+  assert.equal(structuredContact.rows.filter((r) => r.label).length, 2)
+  assert.equal(structuredContact.rows.filter((r) => !r.label).length, 2)
 })
 
