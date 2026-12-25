@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import AboutSection from './AboutSection.jsx'
 import ChromeHeroText from './ChromeHeroText.jsx'
 import MarkdownSection from './MarkdownSection.jsx'
@@ -7,7 +7,8 @@ import moonImg from './assets/moon.png'
 import starImg from './assets/star.png'
 import catImg from './assets/cat.png'
 
-const FRAMES = 96, BRIDGES = 4, BG_COUNT = 5, SPACE6_START = 4
+const FRAMES = 96, BRIDGES = 4, BG_COUNT = 5, SPACE6_START = 4, SKILLS_SECTION_INDEX = 3
+const SKILLS_REVEAL_ENTER = 0.58, SKILLS_REVEAL_EXIT = 0.92
 const LEAVE = 2.5, ENTER = 0.4, SMOOTH = 14, FADE = 0.06, SNAP_EDGE = 0.18, SNAP_DELAY = 120, EPS = 5e-4
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
 const ease = (t) => t * t * (3 - 2 * t)
@@ -89,6 +90,7 @@ setTimeout(() => { for (let bi = 1; bi < BRIDGES; bi += 1) loadBridge(bi) }, 150
 export default function App() {
   const stage = useRef(null)
   const heroScrollRef = useRef(0)
+  const [skillsActive, setSkillsActive] = useState(false)
 
   useEffect(() => {
     const children = [...stage.current.children]
@@ -100,10 +102,17 @@ export default function App() {
     const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)')
     let reducedMotion = reducedQuery.matches
     let raf = 0, prev = 0, snapTimer = 0, drawn = -1, cur = scrollY / innerHeight
+    let skillsWasActive = false
 
     const paint = (rawP) => {
       const p = clamp(rawP, 0, sections.length - 1)
       heroScrollRef.current = clamp(p, 0, 1)
+      const skillsDist = Math.abs(p - SKILLS_SECTION_INDEX)
+      const nextSkillsActive = skillsWasActive ? skillsDist < SKILLS_REVEAL_EXIT : skillsDist < SKILLS_REVEAL_ENTER
+      if (nextSkillsActive !== skillsWasActive) {
+        skillsWasActive = nextSkillsActive
+        setSkillsActive(nextSkillsActive)
+      }
       const bi = Math.floor(p), frac = p - bi
       let showCanvas = false
       if (bi < BRIDGES && frac > 0) {
@@ -215,7 +224,12 @@ export default function App() {
             ) : s.id === 'about-and-education' ? (
               <AboutSection title={s.title} markdown={s.raw} />
             ) : (
-              <MarkdownSection id={s.id} title={s.title} markdown={s.raw} />
+              <MarkdownSection
+                id={s.id}
+                title={s.title}
+                markdown={s.raw}
+                active={s.id === 'skills' ? skillsActive : true}
+              />
             )}
           </section>
         ))}

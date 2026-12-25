@@ -271,7 +271,10 @@ test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and
   assert.ok(html.includes('section-panel--about'))
   assert.ok(html.includes('section-panel--projects'))
   assert.ok(html.includes('role="tablist"'))
-  assert.ok(html.includes('section-panel--skills'))
+  assert.ok(html.includes('skills-diagram'))
+  assert.ok(html.includes('chrome-heading'))
+  assert.ok(html.includes('<h2>Skills</h2>'))
+  assert.ok(html.includes('skills-leader-svg'))
   assert.ok(html.includes('section-panel--achievements'))
   assert.ok(html.includes('section-panel--contact'))
   assert.ok(html.includes('About and Education</h2>'))
@@ -284,7 +287,7 @@ test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and
   assert.ok(html.includes('Dayflow — HR Management and Analytics'))
   assert.ok(html.includes('Raseed — AI Receipt Manager and Financial Advisor'))
   assert.ok(html.includes('Phanes — Custom OS for Humanoid Robots'))
-  assert.ok(html.includes('Programming Languages:'))
+  assert.ok(html.includes('Programming Languages</h3>'))
   assert.ok(html.includes('Google Agentic AI Day'))
   assert.ok(html.includes('https://codeforces.com/profile/TunTunMausii'))
   assert.ok(html.includes('mailto:23ucc609@lnmiit.ac.in'))
@@ -594,11 +597,14 @@ test('CustomShaderMaterial liquid-chrome configuration extends MeshPhysicalMater
   const THREE = await import('three')
   const { default: VanillaCSM } = await import('three-custom-shader-material/vanilla')
   const {
+    CANVAS_RESIZE_CONFIG,
     CHROME_MATERIAL_PARAMS,
     CHROME_SWEEP_FRAGMENT_SHADER,
     CHROME_SWEEP_PATCH_MAP,
     CHROME_SWEEP_VERTEX_SHADER,
+    computeSingleLineLayout,
     createChromeSweepUniforms,
+    parseSterionFont,
   } = await import('../src/heroChromeConfig.js')
 
   assert.equal(CHROME_MATERIAL_PARAMS.color, '#ffffff')
@@ -659,10 +665,24 @@ test('CustomShaderMaterial liquid-chrome configuration extends MeshPhysicalMater
   // Headless / no-WebGL fallback renders accessible sr-only h1 + stacked hanging-comma fallback
   installBrowserEnv()
   const ChromeHeroText = await loadComponent('src/ChromeHeroText.jsx')
+  assert.equal(CANVAS_RESIZE_CONFIG.scroll, false, 'Canvas resize must disable scroll re-measuring under CSS scale3d zoom')
+  assert.equal(CANVAS_RESIZE_CONFIG.offsetSize, true, 'Canvas resize must use untransformed offsetSize under CSS scale3d zoom')
   const heroSrc = readFileSync(path.join(ROOT_DIR, 'src', 'ChromeHeroText.jsx'), 'utf8')
-  assert.match(heroSrc, /scroll:\s*false/, 'Canvas resize must disable scroll re-measuring under CSS scale3d zoom')
-  assert.match(heroSrc, /offsetSize:\s*true/, 'Canvas resize must use untransformed offsetSize under CSS scale3d zoom')
+  const headingSrc = readFileSync(path.join(ROOT_DIR, 'src', 'ChromeSectionHeading.jsx'), 'utf8')
+  assert.match(heroSrc, /resize=\{CANVAS_RESIZE_CONFIG\}/)
+  assert.match(headingSrc, /resize=\{CANVAS_RESIZE_CONFIG\}/)
   const html = renderToStaticMarkup(createElement(ChromeHeroText, { title: 'Vaibhav Kalani, Kalani Vaibhav' }))
+
+  // Single-line 3D chrome heading layout & fallback for Skills (zero pill)
+  const sterionBuf = readFileSync(path.join(ROOT_DIR, 'public', 'fonts', 'Sterion.ttf'))
+  const { fontData } = parseSterionFont(sterionBuf.buffer.slice(sterionBuf.byteOffset, sterionBuf.byteOffset + sterionBuf.byteLength))
+  const skillsHeadingLayout = computeSingleLineLayout(fontData, 'Skills')
+  assert.ok(skillsHeadingLayout.width > 5 && skillsHeadingLayout.height > 0.9)
+  const ChromeSectionHeading = await loadComponent('src/ChromeSectionHeading.jsx')
+  const headingHtml = renderToStaticMarkup(createElement(ChromeSectionHeading, { title: 'Skills', active: true }))
+  assert.ok(headingHtml.includes('<h2>Skills</h2>'))
+  assert.ok(headingHtml.includes('chrome-heading-fallback'))
+  assert.ok(!headingHtml.includes('skills-diagram-heading'))
   assert.ok(html.includes('class="sr-only"'))
   assert.ok(html.includes('<h1>Vaibhav Kalani, Kalani Vaibhav</h1>'))
   assert.ok(html.includes('class="hero-fallback"'))
@@ -796,5 +816,67 @@ test('parseMarkdownSection parses headings, lists, bold, italic, and links acros
   const structuredContact = parseKeyValueList(rawSections[5])
   assert.equal(structuredContact.rows.filter((r) => r.label).length, 2)
   assert.equal(structuredContact.rows.filter((r) => !r.label).length, 2)
+})
+
+test('skillsDiagram projects cover anchors accurately and computes non-overlapping bent leader lines', async () => {
+  const { parseKeyValueList } = await import('../src/markdownSection.js')
+  const { buildSkillsDiagramLayout, projectCoverPoint, stripTrailingColon } = await import('../src/skillsDiagram.js')
+
+  assert.equal(stripTrailingColon('Cloud and AWS:'), 'Cloud and AWS')
+  assert.deepEqual(buildSkillsDiagramLayout([], 1440, 900).callouts, [])
+
+  // Exact CSS background-size: cover mapping across 16:9, 16:10, and 21:9
+  const p16x9 = projectCoverPoint(0.5, 0.5, 1920, 1080)
+  assert.deepEqual(p16x9, { x: 960, y: 540 })
+  const p16x10 = projectCoverPoint(0.618, 0.255, 1440, 900)
+  assert.ok(Math.abs(p16x10.x - (-80 + 0.618 * 1600)) < 1e-6)
+  assert.ok(Math.abs(p16x10.y - 0.255 * 900) < 1e-6)
+  const p21x9 = projectCoverPoint(0.5, 0.25, 2560, 1080)
+  assert.ok(Math.abs(p21x9.x - 1280) < 1e-6)
+  assert.ok(Math.abs(p21x9.y - (-180 + 0.25 * 1440)) < 1e-6)
+
+  const skillsRaw = PORTFOLIO_MD.split(/^## /m)[3]
+  const { rows } = parseKeyValueList(skillsRaw)
+
+  for (const [vw, vh] of [[1440, 900], [1280, 720]]) {
+    const layout = buildSkillsDiagramLayout(rows, vw, vh)
+    assert.equal(layout.mode, 'diagram')
+    assert.equal(layout.callouts.length, 7)
+
+    const lefts = layout.callouts.filter((c) => c.side === 'left')
+    const rights = layout.callouts.filter((c) => c.side === 'right')
+    assert.equal(lefts.length, 3)
+    assert.equal(rights.length, 4)
+
+    const revealIndices = layout.callouts.map((c) => c.revealIndex).sort((a, b) => a - b)
+    assert.deepEqual(revealIndices, [0, 1, 2, 3, 4, 5, 6], 'Every callout must have a unique sequential stagger index')
+
+    for (const c of layout.callouts) {
+      assert.equal(c.points.length, 3, 'Each bent leader line must have 3 points')
+      const [p0, p1, p2] = c.points
+      assert.equal(p1.y, p2.y, 'Outer leader leg must be strictly horizontal')
+      assert.notEqual(p0.y, p1.y, 'Inner leader leg must angle away from anchor')
+      assert.ok(c.labelX >= 0 && c.labelX + layout.labelWidth <= vw, 'Label must stay within viewport X')
+      assert.ok(c.labelY > 100 && c.labelY < vh - 20, 'Label must stay below nav/heading and inside viewport Y')
+      if (c.side === 'left') {
+        assert.ok(c.labelX + layout.labelWidth < c.anchor.x, 'Left label must stay clear of spacecraft anchor')
+      } else {
+        assert.ok(c.labelX > c.anchor.x, 'Right label must stay clear of spacecraft anchor')
+      }
+    }
+
+    // Verify vertical spacing & strict monotonicity on both sides (zero crossings / overlap)
+    for (const group of [lefts, rights]) {
+      for (let i = 1; i < group.length; i += 1) {
+        assert.ok(group[i].anchor.y > group[i - 1].anchor.y, 'Anchors must remain strictly top-to-bottom')
+        assert.ok(group[i].labelY - group[i - 1].labelY >= 120, 'Adjacent labels must maintain clear vertical gap')
+      }
+    }
+  }
+
+  // Narrow mobile viewport cleanly switches to compact single-viewport layout
+  const mobile = buildSkillsDiagramLayout(rows, 390, 844)
+  assert.equal(mobile.mode, 'compact')
+  assert.equal(mobile.callouts.length, 7)
 })
 

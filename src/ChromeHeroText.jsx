@@ -1,13 +1,16 @@
-import { Component, Suspense, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Environment, Lightformer, Text3D } from '@react-three/drei'
+import { Text3D } from '@react-three/drei'
 import CustomShaderMaterial from 'three-custom-shader-material'
 import { easing } from 'maath'
+import StudioChromeEnvironment from './StudioChromeEnvironment.jsx'
 import {
   CAMERA_FOV,
   CAMERA_Z,
+  CANVAS_RESIZE_CONFIG,
   CHROME_MATERIAL_PARAMS,
+  CHROME_SHADER_CACHE_KEY,
   CHROME_SWEEP_FRAGMENT_SHADER,
   CHROME_SWEEP_PATCH_MAP,
   CHROME_SWEEP_VERTEX_SHADER,
@@ -19,50 +22,29 @@ import {
   computeLockupLayout,
   computeResponsiveScale,
   createChromeSweepUniforms,
-  parseSterionFont,
+  loadSterionFontData,
   smoothBevelNormals,
   supportsWebGL,
+  syncChromeUniforms,
 } from './heroChromeConfig.js'
 
 const STERION_FONT_URL = `${import.meta.env.BASE_URL}fonts/Sterion.ttf`
-const STUDIO_HDRI_URL = `${import.meta.env.BASE_URL}hdri/studio_small_03_1k.hdr`
 const MAX_FRAME_DELTA = 0.05
 const ENV_BAKE_FRAMES = 4
 const STUDIO_ENV_RESOLUTION = 512
-const CHROME_SHADER_CACHE_KEY = () => 'sterion-liquid-chrome-sweep-v3'
-// Disable scroll-triggered getBoundingClientRect() re-measures so App's scale3d depth-zoom never resizes the WebGL canvas
-const CANVAS_RESIZE_CONFIG = Object.freeze({ scroll: false, offsetSize: true })
 
-let cachedFontPromise = null
+let cachedHeroBundlePromise = null
 
-function loadSterionAssets() {
-  if (!cachedFontPromise) {
-    cachedFontPromise = fetch(STERION_FONT_URL)
-      .then((res) => {
-        if (!res.ok) throw new Error(`Failed to fetch Sterion font (${res.status})`)
-        return res.arrayBuffer()
-      })
-      .then((buffer) => {
-        const { fontData } = parseSterionFont(buffer)
-        const layout = computeLockupLayout(fontData)
-        return { fontData, layout }
-      })
+function loadHeroAssets() {
+  if (!cachedHeroBundlePromise) {
+    cachedHeroBundlePromise = loadSterionFontData(STERION_FONT_URL)
+      .then((fontData) => ({ fontData, layout: computeLockupLayout(fontData) }))
       .catch((err) => {
-        cachedFontPromise = null
+        cachedHeroBundlePromise = null
         throw err
       })
   }
-  return cachedFontPromise
-}
-
-function syncMaterialUniforms(matRefs, { time, lockupScale, sweepEnabled }) {
-  for (const ref of matRefs) {
-    const u = ref.current?.uniforms
-    if (!u) continue
-    if (time !== undefined && u.uTime) u.uTime.value = time
-    if (lockupScale !== undefined && u.uLockupScale) u.uLockupScale.value = lockupScale
-    if (sweepEnabled !== undefined && u.uSweepEnabled) u.uSweepEnabled.value = sweepEnabled
-  }
+  return cachedHeroBundlePromise
 }
 
 class HeroCanvasBoundary extends Component {
@@ -92,106 +74,6 @@ function HeroFallbackLockup() {
     </div>
   )
 }
-
-const StudioChromeEnvironment = memo(function StudioChromeEnvironment() {
-  return (
-    <Environment resolution={STUDIO_ENV_RESOLUTION} frames={ENV_BAKE_FRAMES} files={STUDIO_HDRI_URL}>
-      {/* Blazing overhead & front-upper softboxes so ~75-80% reads as high-value platinum chrome */}
-      <Lightformer
-        form="rect"
-        intensity={5.6}
-        color="#ffffff"
-        position={[0, 7.5, 4.5]}
-        rotation={[Math.PI * 0.36, 0, 0]}
-        scale={[26, 9.5, 1]}
-      />
-      <Lightformer
-        form="rect"
-        intensity={6.2}
-        color="#ffffff"
-        position={[0, 2.4, 9.5]}
-        rotation={[0.16, Math.PI, 0]}
-        scale={[24, 6.2, 1]}
-      />
-      <Lightformer
-        form="rect"
-        intensity={3.6}
-        color="#f2f7ff"
-        position={[0, -5.8, 7.5]}
-        rotation={[-0.45, Math.PI, 0]}
-        scale={[24, 4.8, 1]}
-      />
-      {/* Crisp left & right vertical rim softboxes illuminating Sterion's angled edges */}
-      <Lightformer
-        form="rect"
-        intensity={5.4}
-        color="#ffffff"
-        position={[-11.5, 1.4, 4.2]}
-        rotation={[0, Math.PI * 0.42, 0]}
-        scale={[7.5, 14, 1]}
-      />
-      <Lightformer
-        form="rect"
-        intensity={5.4}
-        color="#ffffff"
-        position={[11.5, 1.4, 4.2]}
-        rotation={[0, -Math.PI * 0.42, 0]}
-        scale={[7.5, 14, 1]}
-      />
-      {/* High-contrast upper specular strip behind-top for back bevel shoulders */}
-      <Lightformer
-        form="rect"
-        intensity={4.2}
-        color="#ffffff"
-        position={[0, 9, -6]}
-        rotation={[Math.PI * 0.65, 0, 0]}
-        scale={[22, 6, 1]}
-      />
-
-      {/* Stark pure-black negative-fill strips carving razor-crisp dark liquid bevel creases */}
-      <Lightformer
-        form="rect"
-        intensity={1}
-        color="#000000"
-        position={[0, -0.55, 8.2]}
-        rotation={[0, Math.PI, -0.05]}
-        scale={[26, 0.95, 1]}
-      />
-      <Lightformer
-        form="rect"
-        intensity={1}
-        color="#000000"
-        position={[-6.2, 4.8, 7.6]}
-        rotation={[0.25, Math.PI + 0.18, 0.34]}
-        scale={[11, 0.82, 1]}
-      />
-      <Lightformer
-        form="rect"
-        intensity={1}
-        color="#000000"
-        position={[6.4, -3.2, 7.6]}
-        rotation={[-0.22, Math.PI - 0.18, -0.28]}
-        scale={[11, 0.88, 1]}
-      />
-      <Lightformer
-        form="rect"
-        intensity={1}
-        color="#000000"
-        position={[-8.8, 0.5, 6.2]}
-        rotation={[0, Math.PI * 0.72, 0]}
-        scale={[1.4, 14, 1]}
-      />
-      <Lightformer
-        form="rect"
-        intensity={1}
-        color="#000000"
-        position={[8.8, 0.5, 6.2]}
-        rotation={[0, -Math.PI * 0.72, 0]}
-        scale={[1.4, 14, 1]}
-      />
-    </Environment>
-  )
-})
 
 function SterionChromeLockup({ fontData, layout, pointerRef, scrollProgressRef, reducedMotion, onBaked }) {
   const rootGroupRef = useRef(null)
@@ -228,12 +110,12 @@ function SterionChromeLockup({ fontData, layout, pointerRef, scrollProgressRef, 
     const matRefs = [line1MatRef, commaMatRef, line2MatRef]
     if (reducedMotion) {
       elapsedTimeRef.current = 0
-      syncMaterialUniforms(matRefs, { time: 0, lockupScale, sweepEnabled: 0 })
+      syncChromeUniforms(matRefs, { time: 0, lockupScale, sweepEnabled: 0 })
       if (rootGroupRef.current) rootGroupRef.current.rotation.set(0, 0, 0)
       if (line1GroupRef.current) line1GroupRef.current.position.set(0, layout.line1BaselineY, PARALLAX_CONFIG.line1BaseZ)
       if (line2GroupRef.current) line2GroupRef.current.position.set(0, layout.line2BaselineY, PARALLAX_CONFIG.line2BaseZ)
     } else {
-      syncMaterialUniforms(matRefs, { lockupScale, sweepEnabled: 1 })
+      syncChromeUniforms(matRefs, { lockupScale, sweepEnabled: 1 })
     }
     invalidate()
   }, [lockupScale, reducedMotion, layout, invalidate])
@@ -243,7 +125,7 @@ function SterionChromeLockup({ fontData, layout, pointerRef, scrollProgressRef, 
     const matRefs = [line1MatRef, commaMatRef, line2MatRef]
 
     if (reducedMotion) {
-      syncMaterialUniforms(matRefs, { time: 0, lockupScale, sweepEnabled: 0 })
+      syncChromeUniforms(matRefs, { time: 0, lockupScale, sweepEnabled: 0 })
       if (!bakedSignaledRef.current) {
         bakeFramesRef.current += 1
         if (bakeFramesRef.current > ENV_BAKE_FRAMES) {
@@ -258,7 +140,7 @@ function SterionChromeLockup({ fontData, layout, pointerRef, scrollProgressRef, 
 
     elapsedTimeRef.current += delta
     const elapsed = elapsedTimeRef.current
-    syncMaterialUniforms(matRefs, { time: elapsed, lockupScale, sweepEnabled: 1 })
+    syncChromeUniforms(matRefs, { time: elapsed, lockupScale, sweepEnabled: 1 })
 
     const px = pointerRef.current.x
     const py = pointerRef.current.y
@@ -394,7 +276,7 @@ export default function ChromeHeroText({ title, scrollProgressRef }) {
   useEffect(() => {
     if (!webglReady) return undefined
     let active = true
-    loadSterionAssets()
+    loadHeroAssets()
       .then((bundle) => {
         if (active) setFontBundle(bundle)
       })
@@ -471,7 +353,7 @@ export default function ChromeHeroText({ title, scrollProgressRef }) {
               <directionalLight position={[4, 7, 10]} intensity={1.6} color="#ffffff" />
               <directionalLight position={[-6, -2, 8]} intensity={0.85} color="#e8f3ff" />
               <Suspense fallback={null}>
-                <StudioChromeEnvironment />
+                <StudioChromeEnvironment resolution={STUDIO_ENV_RESOLUTION} frames={ENV_BAKE_FRAMES} />
                 <SterionChromeLockup
                   fontData={fontBundle.fontData}
                   layout={fontBundle.layout}

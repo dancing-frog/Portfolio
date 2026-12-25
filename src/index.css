@@ -114,7 +114,6 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
 
 .section-panel--about { width: min(100%, 50rem); }
 .section-panel--projects { width: min(100%, 56rem); }
-.section-panel--skills { width: min(100%, 54rem); }
 .section-panel--achievements { width: min(100%, 48rem); }
 .section-panel--contact { width: min(100%, 34rem); }
 
@@ -335,36 +334,217 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
   color: rgba(238, 241, 246, 0.92);
 }
 
-/* Skills */
-.skills-list {
+/* Skills — textbook diagram callouts anchored to src/assets/skills.jpg */
+.skills-diagram {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: 100dvh;
+  overflow: hidden;
+  text-align: left;
+}
+
+.skills-diagram-header {
+  position: absolute;
+  top: clamp(3.35rem, 6.4dvh, 4.4rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.chrome-heading {
+  position: relative;
+  width: min(74vw, 22rem);
+  height: clamp(3.2rem, 7.6dvh, 4.85rem);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  user-select: none;
+}
+
+.chrome-heading-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.chrome-heading-fallback {
+  font-family: 'Sterion', system-ui, sans-serif;
+  font-size: clamp(1.5rem, 2.5vw, 2.15rem);
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  color: #f4f7fb;
+}
+
+.skills-leader-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.skills-leader-halo,
+.skills-leader-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition: none;
+}
+
+.skills-leader-halo {
+  stroke: rgba(0, 0, 0, 0.78);
+  stroke-width: 4;
+}
+
+.skills-leader-line {
+  stroke: rgba(244, 247, 252, 0.92);
+  stroke-width: 1.5;
+}
+
+.skills-leader-dot {
+  fill: #ffffff;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 1.6;
+  opacity: 0;
+  transition: none;
+}
+
+.skills-diagram--revealed .skills-leader-halo,
+.skills-diagram--revealed .skills-leader-line {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset 0.19s cubic-bezier(0.22, 1, 0.36, 1) var(--callout-delay, 0ms),
+    opacity 0.12s ease var(--callout-delay, 0ms);
+}
+
+.skills-diagram--revealed .skills-leader-dot {
+  opacity: 1;
+  transition: opacity 0.12s ease var(--callout-delay, 0ms);
+}
+
+.skills-callouts-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.skills-callout {
+  position: absolute;
+  transform: translate3d(0, -50%, 0);
+  padding: 0.65rem 0.95rem;
+  border-radius: 9px;
+  background: rgba(8, 10, 14, 0.82);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  pointer-events: auto;
+  opacity: 0;
+  transition: none;
+  will-change: transform, opacity;
+}
+
+.skills-callout--left {
+  text-align: right;
+  transform: translate3d(14px, -50%, 0);
+}
+
+.skills-callout--right {
+  text-align: left;
+  transform: translate3d(-14px, -50%, 0);
+}
+
+.skills-diagram--revealed .skills-callout--left,
+.skills-diagram--revealed .skills-callout--right {
+  opacity: 1;
+  transform: translate3d(0, -50%, 0);
+  transition:
+    opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--callout-delay, 0ms) + 55ms),
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--callout-delay, 0ms) + 55ms);
+}
+
+.skills-callout-title {
+  margin: 0 0 0.28rem;
+  font-size: clamp(0.95rem, 1.18vw, 1.12rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  color: #f8f9fb;
+}
+
+.skills-callout-items {
   margin: 0;
+  font-size: clamp(0.84rem, 1.02vw, 0.95rem);
+  line-height: 1.46;
+  color: rgba(224, 230, 240, 0.9);
+}
+
+.skills-diagram--compact {
   display: flex;
   flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 4.1rem 1rem 1rem;
 }
 
-.skills-row {
+.skills-diagram--compact .skills-diagram-header {
+  position: static;
+  transform: none;
+}
+
+.skills-compact-grid {
+  width: min(100%, 42rem);
   display: grid;
-  grid-template-columns: minmax(9.5rem, 12.5rem) minmax(0, 1fr);
-  align-items: baseline;
-  gap: 0.25rem 1.25rem;
-  padding: clamp(0.45rem, 1.05dvh, 0.7rem) 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
 }
 
-.skills-row:first-child { padding-top: 0; }
-.skills-row:last-child { padding-bottom: 0; border-bottom: 0; }
-
-.skills-category {
-  font-size: clamp(0.76rem, 0.9vw, 0.84rem);
-  font-weight: 600;
-  color: rgba(194, 200, 212, 0.82);
+.skills-callout--compact {
+  position: static;
+  transform: translate3d(0, 10px, 0);
+  padding: 0.5rem 0.7rem;
+  border-left: 2px solid rgba(244, 247, 252, 0.72);
+  border-radius: 0 8px 8px 0;
 }
 
-.skills-items {
-  margin: 0;
-  font-size: clamp(0.84rem, 1vw, 0.93rem);
-  line-height: 1.48;
-  color: rgba(238, 241, 246, 0.92);
+.skills-diagram--revealed .skills-callout--compact {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1) var(--callout-delay, 0ms),
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1) var(--callout-delay, 0ms);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skills-leader-halo,
+  .skills-leader-line,
+  .skills-leader-dot,
+  .skills-callout,
+  .skills-callout--compact {
+    opacity: 1;
+    stroke-dashoffset: 0;
+    transition: none;
+  }
+
+  .skills-callout--left,
+  .skills-callout--right {
+    transform: translate3d(0, -50%, 0);
+  }
+
+  .skills-callout--compact {
+    transform: none;
+  }
 }
 
 /* Achievements */
@@ -451,10 +631,23 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
     gap: 0.75rem;
   }
 
-  .skills-row {
+  .skills-compact-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 0.15rem;
-    padding: 0.36rem 0;
+    gap: 0.42rem;
+  }
+
+  .skills-callout--compact {
+    padding: 0.45rem 0.72rem;
+  }
+
+  .skills-callout-title {
+    font-size: 0.86rem;
+    margin-bottom: 0.15rem;
+  }
+
+  .skills-callout-items {
+    font-size: 0.78rem;
+    line-height: 1.36;
   }
 
   .section-bullet-list {
@@ -496,8 +689,17 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
     gap: 0.32rem;
   }
 
-  .skills-row {
-    padding: 0.34rem 0;
+  .skills-callout {
+    padding: 0.5rem 0.8rem;
+  }
+
+  .skills-callout-title {
+    font-size: 0.9rem;
+  }
+
+  .skills-callout-items {
+    font-size: 0.8rem;
+    line-height: 1.4;
   }
 }
 

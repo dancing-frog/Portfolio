@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
+import SkillsDiagram from './SkillsDiagram.jsx'
 import {
   parseKeyValueList,
   parseMarkdownSection,
@@ -114,31 +115,6 @@ function ProjectsPanel({ title, markdown }) {
             </article>
           ))}
         </div>
-      </div>
-    </div>
-  )
-}
-
-function SkillsPanel({ title, markdown }) {
-  const parsed = useMemo(() => parseKeyValueList(markdown), [markdown])
-
-  return (
-    <div className="section-frame">
-      <div className="section-panel section-panel--skills">
-        <header className="section-header">
-          <h2 className="section-heading">{parsed.title || title}</h2>
-        </header>
-
-        <dl className="skills-list">
-          {parsed.rows.map((row, idx) => (
-            <div key={idx} className="skills-row">
-              <dt className="skills-category">{row.label}</dt>
-              <dd className="skills-items">
-                <InlineNodes nodes={row.nodes} />
-              </dd>
-            </div>
-          ))}
-        </dl>
       </div>
     </div>
   )
@@ -261,9 +237,9 @@ function GenericMarkdownPanel({ title, markdown }) {
   )
 }
 
-export default function MarkdownSection({ id, title, markdown }) {
+export default function MarkdownSection({ id, title, markdown, active = true }) {
   if (id === 'projects') return <ProjectsPanel title={title} markdown={markdown} />
-  if (id === 'skills') return <SkillsPanel title={title} markdown={markdown} />
+  if (id === 'skills') return <SkillsDiagram title={title} markdown={markdown} active={active} />
   if (id === 'achievements') return <AchievementsPanel title={title} markdown={markdown} />
   if (id === 'get-in-touch') return <ContactPanel title={title} markdown={markdown} />
   return <GenericMarkdownPanel title={title} markdown={markdown} />

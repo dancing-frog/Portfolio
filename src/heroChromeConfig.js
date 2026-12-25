@@ -21,6 +21,10 @@ export const STERION_TEXT_OPTIONS = Object.freeze({
 export const LOCKUP_VERTICAL_GAP = 0.22
 export const CAMERA_FOV = 32
 export const CAMERA_Z = 12
+export const HERO_SWEEP_REFERENCE_WIDTH = 15.82
+export const CHROME_SHADER_CACHE_KEY = () => 'sterion-liquid-chrome-sweep-v3'
+// Disable scroll-triggered getBoundingClientRect() re-measures so App's scale3d depth-zoom never resizes the WebGL canvas
+export const CANVAS_RESIZE_CONFIG = Object.freeze({ scroll: false, offsetSize: true })
 
 export const CHROME_MATERIAL_PARAMS = Object.freeze({
   color: '#ffffff',
@@ -189,6 +193,16 @@ export function createChromeSweepUniforms() {
   }
 }
 
+export function syncChromeUniforms(matRefs, { time, lockupScale, sweepEnabled }) {
+  for (const ref of matRefs) {
+    const u = ref.current?.uniforms
+    if (!u) continue
+    if (time !== undefined && u.uTime) u.uTime.value = time
+    if (lockupScale !== undefined && u.uLockupScale) u.uLockupScale.value = lockupScale
+    if (sweepEnabled !== undefined && u.uSweepEnabled) u.uSweepEnabled.value = sweepEnabled
+  }
+}
+
 export function supportsWebGL() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false
   try {
@@ -198,6 +212,38 @@ export function supportsWebGL() {
   } catch {
     return false
   }
+}
+
+let cachedFontDataPromise = null
+
+export function loadSterionFontData(fontUrl) {
+  if (!cachedFontDataPromise) {
+    cachedFontDataPromise = fetch(fontUrl)
+      .then((res) => {
+        if (!res.ok) throw new Error(`Failed to fetch Sterion font (${res.status})`)
+        return res.arrayBuffer()
+      })
+      .then((buffer) => parseSterionFont(buffer).fontData)
+      .catch((err) => {
+        cachedFontDataPromise = null
+        throw err
+      })
+  }
+  return cachedFontDataPromise
+}
+
+export function computeSingleLineLayout(fontData, text, options = STERION_TEXT_OPTIONS) {
+  const font = new FontLoader().parse(fontData)
+  const geom = new TextGeometry(text, { ...options, font })
+  geom.computeBoundingBox()
+  const bb = geom.boundingBox
+  const width = bb.max.x - bb.min.x
+  const height = bb.max.y - bb.min.y
+  const offsetX = -(bb.min.x + bb.max.x) / 2
+  const offsetY = -(bb.min.y + bb.max.y) / 2
+  const offsetZ = -(bb.min.z + bb.max.z) / 2
+  geom.dispose()
+  return { width, height, offsetX, offsetY, offsetZ }
 }
 
 export function parseSterionFont(arrayBuffer) {
