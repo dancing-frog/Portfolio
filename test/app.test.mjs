@@ -267,6 +267,23 @@ test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and
   }
   assert.ok(html.includes('<canvas class="bg" width="1280" height="720"></canvas>'))
   assert.ok(html.includes('<h1>Vaibhav Kalani, Kalani Vaibhav</h1>'))
+  assert.ok(html.includes('class="about-stage"'))
+  assert.ok(html.includes('About and Education</h2>'))
+  assert.ok(html.includes('Computer and Communication Engineering undergraduate (2027)'))
+  assert.ok(html.includes('B.Tech. in Computer and Communication Engineering'))
+  assert.ok(html.includes('LNMIIT, Rajasthan'))
+  assert.ok(html.includes('Cybros — Competitive Programming Club, LNMIIT.'))
+  assert.ok(html.includes('ZeroWaste — Stopping food wastage'))
+  assert.ok(html.includes('https://github.com/dancing-frog/zerowaste'))
+  assert.ok(html.includes('Dayflow — HR Management and Analytics'))
+  assert.ok(html.includes('Raseed — AI Receipt Manager and Financial Advisor'))
+  assert.ok(html.includes('Phanes — Custom OS for Humanoid Robots'))
+  assert.ok(html.includes('Programming Languages:'))
+  assert.ok(html.includes('Google Agentic AI Day'))
+  assert.ok(html.includes('https://codeforces.com/profile/TunTunMausii'))
+  assert.ok(html.includes('mailto:23ucc609@lnmiit.ac.in'))
+  assert.ok(html.includes('+91 9350498106'))
+  assert.ok(html.includes('https://www.linkedin.com/in/vaibhav-kalani-53b4a4376/'))
   assert.ok(html.includes('class="s6"'))
   assert.ok(html.includes('class="s6-moon"'))
   assert.ok(html.includes('class="s6-rim"'))
@@ -676,5 +693,77 @@ test('CustomShaderMaterial liquid-chrome configuration extends MeshPhysicalMater
   } finally {
     globalThis.fetch = origFetch
   }
+})
+
+test('parseAboutSection extracts summary, highlights, education, and leadership cleanly from portfolio.md', async () => {
+  const { parseAboutSection, parseInlineSegments } = await import('../src/aboutSection.js')
+
+  assert.deepEqual(parseInlineSegments(''), [])
+  assert.deepEqual(parseInlineSegments('Plain **Bold** tail'), [
+    { text: 'Plain ', bold: false },
+    { text: 'Bold', bold: true },
+    { text: ' tail', bold: false },
+  ])
+  assert.deepEqual(parseAboutSection(''), { title: '', summary: [], highlights: [], subsections: [] })
+
+  const aboutRaw = PORTFOLIO_MD.split(/^## /m)[1]
+  const parsed = parseAboutSection(aboutRaw)
+
+  assert.equal(parsed.title, 'About and Education')
+  assert.equal(parsed.summary.length, 1)
+  assert.match(parsed.summary[0], /Computer and Communication Engineering undergraduate \(2027\)/)
+  assert.deepEqual(parsed.highlights, [
+    { value: '800+', label: 'DSA Problems Solved' },
+    { value: '1635', label: 'Peak Codeforces Rating' },
+  ])
+  assert.deepEqual(parsed.subsections.map((s) => s.heading), ['Education', 'Leadership'])
+
+  const eduItem = parsed.subsections[0].items[0]
+  assert.equal(eduItem.type, 'paragraph')
+  assert.equal(eduItem.lines.length, 2)
+  assert.deepEqual(eduItem.lines[0][0], { text: 'B.Tech. in Computer and Communication Engineering', bold: true })
+  assert.equal(eduItem.lines[0][1].text, ' — Expected 2027')
+  assert.equal(eduItem.lines[1][0].text, 'LNMIIT, Rajasthan')
+
+  const leadItem = parsed.subsections[1].items[0]
+  assert.equal(leadItem.type, 'bullet')
+  assert.deepEqual(leadItem.lines[0][0], { text: 'Coordinator', bold: true })
+  assert.equal(leadItem.lines[0][1].text, ', Cybros — Competitive Programming Club, LNMIIT.')
+})
+
+test('parseMarkdownSection parses headings, lists, bold, italic, and links across Projects, Skills, Achievements, and Get in Touch', async () => {
+  const { parseInlineNodes, parseMarkdownSection } = await import('../src/markdownSection.js')
+
+  assert.deepEqual(parseInlineNodes(''), [])
+  assert.deepEqual(parseMarkdownSection(''), { title: '', blocks: [] })
+  assert.deepEqual(parseInlineNodes('See **bold**, *em*, and [Link](https://example.com).'), [
+    { type: 'text', value: 'See ' },
+    { type: 'strong', value: 'bold' },
+    { type: 'text', value: ', ' },
+    { type: 'em', value: 'em' },
+    { type: 'text', value: ', and ' },
+    { type: 'link', label: 'Link', href: 'https://example.com' },
+    { type: 'text', value: '.' },
+  ])
+
+  const rawSections = PORTFOLIO_MD.split(/^## /m)
+  const projects = parseMarkdownSection(rawSections[2])
+  assert.equal(projects.title, 'Projects')
+  assert.equal(projects.blocks.filter((b) => b.type === 'heading').length, 4)
+  assert.equal(projects.blocks.filter((b) => b.type === 'list').length, 4)
+
+  const skills = parseMarkdownSection(rawSections[3])
+  assert.equal(skills.title, 'Skills')
+  assert.equal(skills.blocks.length, 1)
+  assert.equal(skills.blocks[0].type, 'list')
+  assert.equal(skills.blocks[0].items.length, 7)
+
+  const achievements = parseMarkdownSection(rawSections[4])
+  assert.equal(achievements.title, 'Achievements')
+  assert.equal(achievements.blocks[0].items.length, 3)
+
+  const contact = parseMarkdownSection(rawSections[5])
+  assert.equal(contact.title, 'Get in Touch')
+  assert.equal(contact.blocks[0].items.length, 4)
 })
 

@@ -35,12 +35,16 @@
 │       ├── 2/   (00.webp … 95.webp — Projects ↔ Skills 1280×720 frames)
 │       └── 3/   (00.webp … 95.webp — Skills ↔ Achievements 1280×720 frames)
 ├── src/
+│   ├── AboutSection.jsx
 │   ├── App.jsx
 │   ├── BlackHoleCursor.jsx
 │   ├── ChromeHeroText.jsx
+│   ├── MarkdownSection.jsx
+│   ├── aboutSection.js
 │   ├── heroChromeConfig.js
 │   ├── index.css
 │   ├── main.jsx
+│   ├── markdownSection.js
 │   ├── portfolio.md
 │   └── assets/
 │       ├── about.jpg
@@ -96,6 +100,8 @@ Each section occupies one viewport (`100vh`) with **no intra-section scrolling**
   - Uses `<CustomShaderMaterial baseMaterial={THREE.MeshPhysicalMaterial}>` (`#ffffff`, `metalness: 1.0`, `roughness: 0.035`, `clearcoat: 1.0`, `clearcoatRoughness: 0.02`, `envMapIntensity: 2.4`) lit by `<Environment resolution={512} frames={4} files="/hdri/studio_small_03_1k.hdr">` augmented with high-intensity white `<Lightformer>` softbox strips and stark black negative-fill ribbons on a transparent `ACESFilmicToneMapping` `<Canvas dpr={[1, 2]} resize={{ scroll: false, offsetSize: true }}>` (immune to `App.jsx`'s CSS `scale3d` depth zoom) with strictly zero bloom/glow and `pointer-events: none`.
   - Injects a two-pass world-space normal-warped `120deg` sweep across both lines (`csm_DiffuseColor` + `patchMap` specular gain/sheen at `#include <lights_fragment_end>`): Pass 1 sweeps a vivid iridescent rainbow ribbon (`#38f2ff -> #6e8bff -> #ffffff -> #d66bff -> #ff5ec4`) left-to-right, followed after a pure-chrome rest beat by Pass 2—a glossy dark liquid-mercury streak kissed with a subtle rainbow edge.
   - Drives autonomous gentle chrome breathing tilt/float layered smoothly with responsive pointer tilt (`±0.24 rad` Y / `±0.14 rad` X), layered Z-depth line translation (`z = ±0.26`), and scroll parallax (`heroScrollRef`) inside `useFrame` via `maath` `easing.dampE` / `easing.damp3`, with dynamic `useThree().viewport` scaling, accessible `.sr-only` `<h1>`, clean no-WebGL fallback, and `prefers-reduced-motion: reduce` freezing (`frameloop="demand"` after env bake).
+- **`src/aboutSection.js` & `src/AboutSection.jsx`** — Data-driven Section 2 (`About and Education`) parsed directly from `src/portfolio.md` (`parseAboutSection` + `parseInlineSegments`), extracting the bio summary, DSA (`800+`) and Codeforces (`1635`) highlights, `Education` degree/institution lines, and `Leadership` Cybros coordinator item into a single-viewport split cosmic-cavern editorial grid (left bio + metrics, open center corridor framing `about.jpg`'s golden starburst, right stacked Education & Leadership cards, collapsing cleanly on narrow viewports with zero intra-section scrolling).
+- **`src/markdownSection.js` & `src/MarkdownSection.jsx`** — Pure markdown parser (`parseMarkdownSection` + `parseInlineNodes`) and unstyled semantic renderer (`<h2>`, `<h3>`, `<p>`, `<ul>`, `<li>`, `<strong>`, `<em>`, `<a>`) displaying all copy and hyperlinks from `src/portfolio.md` for Sections 3–6 (`Projects`, `Skills`, `Achievements`, `Get in Touch`).
 - **`src/App.jsx`** — Free-scrolling cosmic stage (`BG_COUNT = 5`, `BRIDGES = 4`, `FRAMES = 96`, `SPACE6_START = 4`):
   - **Bridged intervals (`0 < p < 4`):** Preloads bridge `0` immediately and bridges `1`–`3` after `150ms` (or on demand), blitting pre-decoded WebP frames onto `<canvas width={1280} height={720}>` with a `6%` (`FADE = 0.06`) crossfade into static backgrounds (`space1.jpg` ↔ `about.jpg` ↔ `projects.jpg` ↔ `skills.jpg` ↔ `achievements.jpg`).
   - **Choreographed `Achievements` → `Get in Touch` transition (`4 < p <= 5`, strictly transform-only, ZERO opacity fading):**
@@ -105,16 +111,16 @@ Each section occupies one viewport (`100vh`) with **no intra-section scrolling**
     - **Stage 3 (`42% → 85%`):** Three painted yellow stars (`star.png`) glide staggered with subtle rotation from top-left (`30%, 21%`), right (`81.5%, 41%`), and bottom-right (`57%, 76.5%`).
     - **Stage 4 (`62% → 100%`):** Black cat (`cat.png`, `height: 37%`, `left: 30.5%`, flush to `bottom: 0`) glides smoothly along the bottom edge from the right in front of the moon.
     - Cleanly reverses on scroll-up and respects `prefers-reduced-motion: reduce` (pauses moon rotation and snaps layers cleanly).
-  - **Hero integration (`Section 1`):** Feeds clamped hero scroll progress (`0..1`) via `heroScrollRef` directly into `<ChromeHeroText />` with zero React re-renders.
+  - **Section content integration (`Sections 1–6`):** Feeds clamped hero scroll progress (`0..1`) via `heroScrollRef` directly into `<ChromeHeroText />` with zero React re-renders, renders `<AboutSection />` for Section 2 (`About and Education`), and renders `<MarkdownSection />` for Sections 3–6 (`Projects`, `Skills`, `Achievements`, `Get in Touch`).
   - **Section headings & subtle edge-only snap:** Shared `applyDepthZoom` scales headings `1 → 2.5` outward / `0.4 → 1` inward (`SMOOTH = 14`, `EPS = 5e-4`); settles gently (`SNAP_DELAY = 120ms`) only when scrolling stops within `SNAP_EDGE = 0.18` of a section boundary.
 - **`src/BlackHoleCursor.jsx`** — Global single-unified-pixel-layer Black Hole Cursor (`184×184` precomputed two-zone SVG `<feDisplacementMap>` on Chromium, radial-masked CSS fallback on Safari/Firefox, `26px`/`34px` proximity magnetic snap with horizontal lock & immediate distortion cutoff, `400ms` cold/glassy prismatic click pulse, touch & reduced-motion guards).
-- **`src/index.css`** — Unified global stylesheet for the viewport stage, `@font-face` (`Sterion` pointing to `/fonts/Sterion.ttf` for the no-WebGL fallback), `.sr-only`, `.hero-lockup` / `.hero-canvas-wrap` / `.hero-fallback`, `.s0`–`.s4` backgrounds, `.s6*` Get in Touch layered scene (including toggleable `.s6-moon-tint`, `@keyframes s6-spin`, and reduced-motion rules), and `.bh-*` cursor layers.
-- **`test/app.test.mjs`** — Characterization test suite (`node:test` + Vite `transformWithOxc`) verifying 6-section parsing, real `Sterion.ttf` 3D `TextGeometry` hanging-comma centering, finite normals, `toCreasedNormals` bevel smoothing, responsive viewport scaling, `CustomShaderMaterial` (`MeshPhysicalMaterial`) sweep configuration, `ChromeHeroText` pointer listeners & fallback, scroll bridges, transform-only 4-stage `space6` transition & reversal, displacement map pixel zones, proximity snap distortion cutoff, click pulse, reduced motion, and cleanup.
+- **`src/index.css`** — Unified global stylesheet for the viewport stage, `@font-face` (`Sterion` pointing to `/fonts/Sterion.ttf` for the no-WebGL fallback and About metric numerals), `.sr-only`, `.hero-lockup` / `.hero-canvas-wrap` / `.hero-fallback`, `.about-*` split editorial section styles, `.s0`–`.s4` backgrounds, `.s6*` Get in Touch layered scene (including toggleable `.s6-moon-tint`, `@keyframes s6-spin`, and reduced-motion rules), and `.bh-*` cursor layers.
+- **`test/app.test.mjs`** — Characterization test suite (`node:test` + Vite `transformWithOxc`) verifying 6-section parsing, `About and Education` markdown parsing & rendered markup, `MarkdownSection` parsing & rendered copy/links across `Projects`, `Skills`, `Achievements`, and `Get in Touch`, real `Sterion.ttf` 3D `TextGeometry` hanging-comma centering, finite normals, `toCreasedNormals` bevel smoothing, responsive viewport scaling, `CustomShaderMaterial` (`MeshPhysicalMaterial`) sweep configuration, `ChromeHeroText` pointer listeners & fallback, scroll bridges, transform-only 4-stage `space6` transition & reversal, displacement map pixel zones, proximity snap distortion cutoff, click pulse, reduced motion, and cleanup.
 
 ---
 
 ## 5. Current State & Notes
 
-- **Implemented:** Complete 6-section cosmic journey with watermark-free backgrounds & transitions across all 6 sections (Hero → About → Projects → Skills → Achievements → Get in Touch), global `BlackHoleCursor`, and automated characterization tests.
-- **Not Yet Implemented (Intentional):** Rendering markdown section bodies from `src/portfolio.md` inside Sections 2–6.
+- **Implemented:** Complete 6-section cosmic journey with watermark-free backgrounds & transitions across all 6 sections (Hero → About → Projects → Skills → Achievements → Get in Touch), 3D Sterion liquid-chrome Hero lockup, styled `About and Education` section, full unstyled semantic markdown content for `Projects`, `Skills`, `Achievements`, and `Get in Touch`, global `BlackHoleCursor`, and automated characterization tests.
+- **Not Yet Implemented (Intentional):** Custom visual styling/layout for Sections 3–6 (`Projects`, `Skills`, `Achievements`, `Get in Touch`).
 - **Privacy Note:** `src/portfolio.md` includes phone number `+91 9350498106` under `Get in Touch` — confirm before publishing publicly.

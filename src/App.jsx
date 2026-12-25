@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
+import AboutSection from './AboutSection.jsx'
 import ChromeHeroText from './ChromeHeroText.jsx'
+import MarkdownSection from './MarkdownSection.jsx'
 import md from './portfolio.md?raw'
 import moonImg from './assets/moon.png'
 import starImg from './assets/star.png'
@@ -27,6 +29,7 @@ const sections = md.split(/^## /m).map((block, i) => {
     id: i ? title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : 'home',
     label: i ? title : 'Home',
     title,
+    raw: block,
   }
 })
 
@@ -207,7 +210,13 @@ export default function App() {
         </div>
         {sections.map((s, i) => (
           <section key={s.id} style={{ zIndex: sections.length - i + 3 }}>
-            {i ? <h2>{s.title}</h2> : <ChromeHeroText title={s.title} scrollProgressRef={heroScrollRef} />}
+            {i === 0 ? (
+              <ChromeHeroText title={s.title} scrollProgressRef={heroScrollRef} />
+            ) : s.id === 'about-and-education' ? (
+              <AboutSection title={s.title} markdown={s.raw} />
+            ) : (
+              <MarkdownSection title={s.title} markdown={s.raw} />
+            )}
           </section>
         ))}
       </main>
