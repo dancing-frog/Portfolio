@@ -602,6 +602,9 @@ test('CustomShaderMaterial liquid-chrome configuration extends MeshPhysicalMater
   assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('#ffffff'))
   assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('#d66bff'))
   assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('#ff5ec4'))
+  assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('heroDarkCore'), 'Expected periodic dark liquid-chrome streak pass')
+  assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('heroDarkRainbowEdge'), 'Expected subtle rainbow fringe on dark streak')
+  assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('csm_SweepGain'), 'Expected specular attenuation multiplier for dark streak contrast')
 
   // Guard against GLSL identifier collisions with Three.js's expanded physical vertex/fragment main()
   const expandIncludes = (src) => {
@@ -633,6 +636,9 @@ test('CustomShaderMaterial liquid-chrome configuration extends MeshPhysicalMater
   // Headless / no-WebGL fallback renders accessible sr-only h1 + stacked hanging-comma fallback
   installBrowserEnv()
   const ChromeHeroText = await loadComponent('src/ChromeHeroText.jsx')
+  const heroSrc = readFileSync(path.join(ROOT_DIR, 'src', 'ChromeHeroText.jsx'), 'utf8')
+  assert.match(heroSrc, /scroll:\s*false/, 'Canvas resize must disable scroll re-measuring under CSS scale3d zoom')
+  assert.match(heroSrc, /offsetSize:\s*true/, 'Canvas resize must use untransformed offsetSize under CSS scale3d zoom')
   const html = renderToStaticMarkup(createElement(ChromeHeroText, { title: 'Vaibhav Kalani, Kalani Vaibhav' }))
   assert.ok(html.includes('class="sr-only"'))
   assert.ok(html.includes('<h1>Vaibhav Kalani, Kalani Vaibhav</h1>'))

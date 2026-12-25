@@ -29,7 +29,9 @@ const STUDIO_HDRI_URL = `${import.meta.env.BASE_URL}hdri/studio_small_03_1k.hdr`
 const MAX_FRAME_DELTA = 0.05
 const ENV_BAKE_FRAMES = 4
 const STUDIO_ENV_RESOLUTION = 512
-const CHROME_SHADER_CACHE_KEY = () => 'sterion-liquid-chrome-sweep-v2'
+const CHROME_SHADER_CACHE_KEY = () => 'sterion-liquid-chrome-sweep-v3'
+// Disable scroll-triggered getBoundingClientRect() re-measures so App's scale3d depth-zoom never resizes the WebGL canvas
+const CANVAS_RESIZE_CONFIG = Object.freeze({ scroll: false, offsetSize: true })
 
 let cachedFontPromise = null
 
@@ -255,20 +257,27 @@ function SterionChromeLockup({ fontData, layout, pointerRef, scrollProgressRef, 
     }
 
     elapsedTimeRef.current += delta
-    syncMaterialUniforms(matRefs, { time: elapsedTimeRef.current, lockupScale, sweepEnabled: 1 })
+    const elapsed = elapsedTimeRef.current
+    syncMaterialUniforms(matRefs, { time: elapsed, lockupScale, sweepEnabled: 1 })
 
     const px = pointerRef.current.x
     const py = pointerRef.current.y
     const scrollP = scrollProgressRef?.current ?? 0
 
+    // Autonomous gentle chrome sway keeps liquid reflections gliding visibly even at rest
+    const idleRotY = Math.sin(elapsed * PARALLAX_CONFIG.idleRotYSpeed) * PARALLAX_CONFIG.idleRotYAmplitude
+    const idleRotX = Math.cos(elapsed * PARALLAX_CONFIG.idleRotXSpeed) * PARALLAX_CONFIG.idleRotXAmplitude
+    const idleFloat1Y = Math.sin(elapsed * PARALLAX_CONFIG.idleFloatSpeed) * PARALLAX_CONFIG.idleLine1FloatY
+    const idleFloat2Y = Math.sin(elapsed * PARALLAX_CONFIG.idleFloatSpeed - 0.65) * PARALLAX_CONFIG.idleLine2FloatY
+
     if (rootGroupRef.current) {
       const targetRotY = THREE.MathUtils.clamp(
-        px * PARALLAX_CONFIG.maxRotationY,
+        px * PARALLAX_CONFIG.maxRotationY + idleRotY,
         -PARALLAX_CONFIG.maxRotationY,
         PARALLAX_CONFIG.maxRotationY,
       )
       const targetRotX = THREE.MathUtils.clamp(
-        -py * PARALLAX_CONFIG.maxRotationX,
+        -py * PARALLAX_CONFIG.maxRotationX + idleRotX,
         -PARALLAX_CONFIG.maxRotationX,
         PARALLAX_CONFIG.maxRotationX,
       )
@@ -285,7 +294,7 @@ function SterionChromeLockup({ fontData, layout, pointerRef, scrollProgressRef, 
         line1GroupRef.current.position,
         [
           px * PARALLAX_CONFIG.line1PointerX,
-          layout.line1BaselineY + py * PARALLAX_CONFIG.line1PointerY + scrollP * PARALLAX_CONFIG.scrollSepLine1Y,
+          layout.line1BaselineY + idleFloat1Y + py * PARALLAX_CONFIG.line1PointerY + scrollP * PARALLAX_CONFIG.scrollSepLine1Y,
           PARALLAX_CONFIG.line1BaseZ + scrollP * PARALLAX_CONFIG.scrollSepLine1Z,
         ],
         PARALLAX_CONFIG.line1SmoothTime,
@@ -298,7 +307,7 @@ function SterionChromeLockup({ fontData, layout, pointerRef, scrollProgressRef, 
         line2GroupRef.current.position,
         [
           px * PARALLAX_CONFIG.line2PointerX,
-          layout.line2BaselineY + py * PARALLAX_CONFIG.line2PointerY + scrollP * PARALLAX_CONFIG.scrollSepLine2Y,
+          layout.line2BaselineY + idleFloat2Y + py * PARALLAX_CONFIG.line2PointerY + scrollP * PARALLAX_CONFIG.scrollSepLine2Y,
           PARALLAX_CONFIG.line2BaseZ + scrollP * PARALLAX_CONFIG.scrollSepLine2Z,
         ],
         PARALLAX_CONFIG.line2SmoothTime,
@@ -438,6 +447,7 @@ export default function ChromeHeroText({ title, scrollProgressRef }) {
             <Canvas
               dpr={[1, 2]}
               frameloop={frameloopMode}
+              resize={CANVAS_RESIZE_CONFIG}
               camera={{ position: [0, 0, CAMERA_Z], fov: CAMERA_FOV, near: 0.1, far: 100 }}
               gl={{
                 alpha: true,

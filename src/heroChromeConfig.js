@@ -32,28 +32,39 @@ export const CHROME_MATERIAL_PARAMS = Object.freeze({
 })
 
 export const PARALLAX_CONFIG = Object.freeze({
-  maxRotationY: 0.14,
-  maxRotationX: 0.08,
-  rotationSmoothTime: 0.24,
-  line1BaseZ: 0.18,
-  line2BaseZ: -0.18,
-  line1PointerX: 0.22,
-  line1PointerY: 0.14,
-  line2PointerX: 0.11,
-  line2PointerY: 0.07,
-  line1SmoothTime: 0.26,
-  line2SmoothTime: 0.32,
-  scrollSepLine1Y: 0.44,
-  scrollSepLine2Y: -0.28,
-  scrollSepLine1Z: 0.34,
-  scrollSepLine2Z: -0.24,
+  maxRotationY: 0.24,
+  maxRotationX: 0.14,
+  rotationSmoothTime: 0.16,
+  idleRotYAmplitude: 0.048,
+  idleRotXAmplitude: 0.026,
+  idleRotYSpeed: 0.72,
+  idleRotXSpeed: 0.54,
+  idleLine1FloatY: 0.045,
+  idleLine2FloatY: 0.032,
+  idleFloatSpeed: 0.9,
+  line1BaseZ: 0.26,
+  line2BaseZ: -0.26,
+  line1PointerX: 0.46,
+  line1PointerY: 0.28,
+  line2PointerX: 0.18,
+  line2PointerY: 0.11,
+  line1SmoothTime: 0.16,
+  line2SmoothTime: 0.22,
+  scrollSepLine1Y: 0.68,
+  scrollSepLine2Y: -0.44,
+  scrollSepLine1Z: 0.52,
+  scrollSepLine2Z: -0.36,
 })
 
 export const SWEEP_CONFIG = Object.freeze({
-  cycleDuration: 5.4,
-  sweepDuration: 3.3,
-  bandWidth: 4.8,
-  travelHalfSpan: 11.2,
+  cycleDuration: 8.4,
+  colorSweepStart: 0.0,
+  colorSweepDuration: 2.9,
+  colorBandWidth: 5.4,
+  darkSweepStart: 4.1,
+  darkSweepDuration: 2.7,
+  darkBandWidth: 3.6,
+  travelHalfSpan: 11.4,
 })
 
 export const RESPONSIVE_FIT = Object.freeze({
@@ -61,8 +72,8 @@ export const RESPONSIVE_FIT = Object.freeze({
   narrowWidthRatio: 0.9,
   narrowAspectThreshold: 0.95,
   maxHeightRatio: 0.44,
-  horizontalSafetyMargin: 0.72,
-  verticalSafetyMargin: 0.36,
+  horizontalSafetyMargin: 1.05,
+  verticalSafetyMargin: 0.48,
 })
 
 export const CHROME_SWEEP_VERTEX_SHADER = /* glsl */ `
@@ -100,36 +111,60 @@ vec3 heroSampleIridescentRamp(float t) {
 }
 
 void main() {
+  float csm_SweepGain = 1.0;
   vec3 csm_SweepSheen = vec3(0.0);
 
   if (uSweepEnabled > 0.5) {
     float heroCycle = ${SWEEP_CONFIG.cycleDuration.toFixed(2)};
-    float heroActiveDur = ${SWEEP_CONFIG.sweepDuration.toFixed(2)};
     float heroPhase = mod(uTime, heroCycle);
 
-    if (heroPhase < heroActiveDur) {
-      float heroProgress = heroPhase / heroActiveDur;
+    vec2 heroLockupXY = vHeroWorldPos.xy / max(uLockupScale, 0.001);
+    vec3 heroNormalW = normalize(vHeroNormalW);
+    float heroBevelRidge = pow(1.0 - abs(heroNormalW.z), 1.35);
+
+    // ~120deg diagonal sweeping from top-left of Line 1 down-right through Line 2
+    vec2 heroSweepDir = vec2(0.8660254, -0.5);
+    float heroNormalWarp = heroNormalW.x * 0.56 - heroNormalW.y * 0.36 + (1.0 - abs(heroNormalW.z)) * 0.24;
+    float heroDiag = dot(heroLockupXY, heroSweepDir) + heroNormalWarp;
+
+    // Pass 1: Vivid diagonal iridescent rainbow sweep
+    float heroColorDur = ${SWEEP_CONFIG.colorSweepDuration.toFixed(2)};
+    if (heroPhase < heroColorDur) {
+      float heroProgress = heroPhase / heroColorDur;
       float heroEased = heroProgress * heroProgress * (3.0 - 2.0 * heroProgress);
       float heroSweepCenter = mix(-${SWEEP_CONFIG.travelHalfSpan.toFixed(2)}, ${SWEEP_CONFIG.travelHalfSpan.toFixed(2)}, heroEased);
 
-      vec2 heroLockupXY = vHeroWorldPos.xy / max(uLockupScale, 0.001);
-      vec3 heroNormalW = normalize(vHeroNormalW);
-
-      // ~120deg diagonal sweeping from top-left of Line 1 down-right through Line 2
-      vec2 heroSweepDir = vec2(0.8660254, -0.5);
-      float heroNormalWarp = heroNormalW.x * 0.52 - heroNormalW.y * 0.34 + (1.0 - abs(heroNormalW.z)) * 0.22;
-      float heroDiag = dot(heroLockupXY, heroSweepDir) + heroNormalWarp;
-
-      float heroBandU = (heroDiag - heroSweepCenter) / ${SWEEP_CONFIG.bandWidth.toFixed(2)} + 0.5;
-      float heroRibbonEnv = smoothstep(0.0, 0.18, heroBandU) * (1.0 - smoothstep(0.82, 1.0, heroBandU));
+      float heroBandU = (heroDiag - heroSweepCenter) / ${SWEEP_CONFIG.colorBandWidth.toFixed(2)} + 0.5;
+      float heroRibbonEnv = smoothstep(0.0, 0.16, heroBandU) * (1.0 - smoothstep(0.84, 1.0, heroBandU));
       float heroTimeFade = smoothstep(0.0, 0.06, heroProgress) * (1.0 - smoothstep(0.94, 1.0, heroProgress));
       float heroSweepMask = heroRibbonEnv * heroTimeFade;
 
       vec3 heroPrism = heroSampleIridescentRamp(heroBandU);
-      csm_DiffuseColor = vec4(mix(vec3(1.0), heroPrism, heroSweepMask * 0.94), 1.0);
+      csm_DiffuseColor = vec4(mix(vec3(1.0), heroPrism, heroSweepMask * 0.96), 1.0);
+      // Slightly tame peak reflection inside band so ACES preserves rich prismatic saturation
+      csm_SweepGain = mix(1.0, 0.68, heroSweepMask);
+      csm_SweepSheen = heroPrism * heroSweepMask * (0.48 + 0.88 * heroBevelRidge);
+    }
 
-      float heroBevelRidge = pow(1.0 - abs(heroNormalW.z), 1.35);
-      csm_SweepSheen = heroPrism * heroSweepMask * (0.14 + 0.48 * heroBevelRidge);
+    // Pass 2: Periodic glossy dark liquid-mercury streak kissed with a subtle rainbow edge
+    float heroDarkStart = ${SWEEP_CONFIG.darkSweepStart.toFixed(2)};
+    float heroDarkDur = ${SWEEP_CONFIG.darkSweepDuration.toFixed(2)};
+    if (heroPhase >= heroDarkStart && heroPhase < heroDarkStart + heroDarkDur) {
+      float heroDarkProg = (heroPhase - heroDarkStart) / heroDarkDur;
+      float heroDarkEased = heroDarkProg * heroDarkProg * (3.0 - 2.0 * heroDarkProg);
+      float heroDarkCenter = mix(-${SWEEP_CONFIG.travelHalfSpan.toFixed(2)}, ${SWEEP_CONFIG.travelHalfSpan.toFixed(2)}, heroDarkEased);
+
+      float heroDarkU = (heroDiag - heroDarkCenter) / ${SWEEP_CONFIG.darkBandWidth.toFixed(2)} + 0.5;
+      float heroDarkTimeFade = smoothstep(0.0, 0.06, heroDarkProg) * (1.0 - smoothstep(0.94, 1.0, heroDarkProg));
+      float heroDarkOuter = smoothstep(0.0, 0.18, heroDarkU) * (1.0 - smoothstep(0.82, 1.0, heroDarkU)) * heroDarkTimeFade;
+      float heroDarkCore = smoothstep(0.16, 0.42, heroDarkU) * (1.0 - smoothstep(0.58, 0.84, heroDarkU)) * heroDarkTimeFade;
+      float heroDarkRainbowEdge = heroDarkOuter * (1.0 - heroDarkCore * 0.72);
+
+      vec3 heroDarkPrism = heroSampleIridescentRamp(heroDarkU);
+      vec3 heroObsidianTint = mix(vec3(0.11, 0.13, 0.17), heroDarkPrism, 0.24);
+      csm_DiffuseColor = vec4(mix(vec3(1.0), heroObsidianTint, heroDarkOuter * 0.92), 1.0);
+      csm_SweepGain = mix(1.0, 0.18, heroDarkCore * 0.94);
+      csm_SweepSheen = heroDarkPrism * (heroDarkRainbowEdge * (0.28 + 0.42 * heroBevelRidge) + heroDarkCore * 0.11 * heroBevelRidge);
     }
   }
 }
@@ -140,7 +175,8 @@ export const CHROME_SWEEP_PATCH_MAP = Object.freeze({
     '#include <lights_fragment_end>': {
       type: 'fs',
       value: `#include <lights_fragment_end>
-      reflectedLight.indirectSpecular += csm_SweepSheen;`,
+      reflectedLight.indirectSpecular = reflectedLight.indirectSpecular * csm_SweepGain + csm_SweepSheen;
+      reflectedLight.directSpecular *= csm_SweepGain;`,
     },
   },
 })
