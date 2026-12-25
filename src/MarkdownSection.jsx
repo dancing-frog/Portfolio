@@ -1,9 +1,9 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo } from 'react'
+import ProjectsMeteors from './ProjectsMeteors.jsx'
 import SkillsDiagram from './SkillsDiagram.jsx'
 import {
   parseKeyValueList,
   parseMarkdownSection,
-  parseProjectsSection,
 } from './markdownSection.js'
 
 function InlineNodes({ nodes }) {
@@ -26,98 +26,6 @@ function InlineNodes({ nodes }) {
     }
     return <Fragment key={idx}>{node.value}</Fragment>
   })
-}
-
-function ProjectsPanel({ title, markdown }) {
-  const parsed = useMemo(() => parseProjectsSection(markdown), [markdown])
-  const [activeIndex, setActiveIndex] = useState(0)
-  const projects = parsed.projects
-  const safeIndex = activeIndex < projects.length ? activeIndex : 0
-
-  const handleTabKeyDown = (event, idx) => {
-    if (!projects.length) return
-    if (event.key === 'ArrowRight') {
-      event.preventDefault()
-      setActiveIndex((idx + 1) % projects.length)
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault()
-      setActiveIndex((idx - 1 + projects.length) % projects.length)
-    }
-  }
-
-  return (
-    <div className="section-frame">
-      <div className="section-panel section-panel--projects">
-        <header className="section-header section-header--split">
-          <h2 className="section-heading">{parsed.title || title}</h2>
-          <div className="project-tabs" role="tablist" aria-label="Projects">
-            {projects.map((project, idx) => (
-              <button
-                key={project.id}
-                type="button"
-                role="tab"
-                id={`project-tab-${project.id}`}
-                aria-selected={idx === safeIndex}
-                aria-controls={`project-panel-${project.id}`}
-                className={idx === safeIndex ? 'project-tab project-tab--active' : 'project-tab'}
-                onClick={() => setActiveIndex(idx)}
-                onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              >
-                {project.shortName}
-              </button>
-            ))}
-          </div>
-        </header>
-
-        <div className="project-panels">
-          {projects.map((project, idx) => (
-            <article
-              key={project.id}
-              id={`project-panel-${project.id}`}
-              role="tabpanel"
-              aria-labelledby={`project-tab-${project.id}`}
-              className="project-detail"
-              hidden={idx !== safeIndex}
-            >
-              <div className="project-detail-head">
-                <h3 className="project-detail-title">{project.fullTitle}</h3>
-                {project.links.length > 0 ? (
-                  <div className="project-links">
-                    {project.links.map((link) => (
-                      <a
-                        key={link.href}
-                        href={link.href}
-                        className="section-action-link"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {link.label}
-                      </a>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-
-              <ul className="section-bullet-list">
-                {project.bullets.map((bulletNodes, bIdx) => (
-                  <li key={bIdx}>
-                    <InlineNodes nodes={bulletNodes} />
-                  </li>
-                ))}
-              </ul>
-
-              {project.technologies ? (
-                <p className="project-tech">
-                  <em className="project-tech-label">{project.technologies.label}</em>{' '}
-                  <span>{project.technologies.value}</span>
-                </p>
-              ) : null}
-            </article>
-          ))}
-        </div>
-      </div>
-    </div>
-  )
 }
 
 function AchievementsPanel({ title, markdown }) {
@@ -238,7 +146,7 @@ function GenericMarkdownPanel({ title, markdown }) {
 }
 
 export default function MarkdownSection({ id, title, markdown, active = true }) {
-  if (id === 'projects') return <ProjectsPanel title={title} markdown={markdown} />
+  if (id === 'projects') return <ProjectsMeteors title={title} markdown={markdown} active={active} />
   if (id === 'skills') return <SkillsDiagram title={title} markdown={markdown} active={active} />
   if (id === 'achievements') return <AchievementsPanel title={title} markdown={markdown} />
   if (id === 'get-in-touch') return <ContactPanel title={title} markdown={markdown} />

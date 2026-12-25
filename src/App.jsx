@@ -7,8 +7,9 @@ import moonImg from './assets/moon.png'
 import starImg from './assets/star.png'
 import catImg from './assets/cat.png'
 
-const FRAMES = 96, BRIDGES = 4, BG_COUNT = 5, SPACE6_START = 4, SKILLS_SECTION_INDEX = 3
-const SKILLS_REVEAL_ENTER = 0.58, SKILLS_REVEAL_EXIT = 0.92
+const FRAMES = 96, BRIDGES = 4, BG_COUNT = 5, SPACE6_START = 4
+const PROJECTS_SECTION_INDEX = 2, SKILLS_SECTION_INDEX = 3
+const SECTION_ACTIVE_ENTER = 0.58, SECTION_ACTIVE_EXIT = 0.92
 const LEAVE = 2.5, ENTER = 0.4, SMOOTH = 14, FADE = 0.06, SNAP_EDGE = 0.18, SNAP_DELAY = 120, EPS = 5e-4
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
 const ease = (t) => t * t * (3 - 2 * t)
@@ -90,6 +91,7 @@ setTimeout(() => { for (let bi = 1; bi < BRIDGES; bi += 1) loadBridge(bi) }, 150
 export default function App() {
   const stage = useRef(null)
   const heroScrollRef = useRef(0)
+  const [projectsActive, setProjectsActive] = useState(false)
   const [skillsActive, setSkillsActive] = useState(false)
 
   useEffect(() => {
@@ -102,13 +104,26 @@ export default function App() {
     const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)')
     let reducedMotion = reducedQuery.matches
     let raf = 0, prev = 0, snapTimer = 0, drawn = -1, cur = scrollY / innerHeight
+    let projectsWasActive = false
     let skillsWasActive = false
 
     const paint = (rawP) => {
       const p = clamp(rawP, 0, sections.length - 1)
       heroScrollRef.current = clamp(p, 0, 1)
+
+      const projectsDist = Math.abs(p - PROJECTS_SECTION_INDEX)
+      const nextProjectsActive = projectsWasActive
+        ? projectsDist < SECTION_ACTIVE_EXIT
+        : projectsDist < SECTION_ACTIVE_ENTER
+      if (nextProjectsActive !== projectsWasActive) {
+        projectsWasActive = nextProjectsActive
+        setProjectsActive(nextProjectsActive)
+      }
+
       const skillsDist = Math.abs(p - SKILLS_SECTION_INDEX)
-      const nextSkillsActive = skillsWasActive ? skillsDist < SKILLS_REVEAL_EXIT : skillsDist < SKILLS_REVEAL_ENTER
+      const nextSkillsActive = skillsWasActive
+        ? skillsDist < SECTION_ACTIVE_EXIT
+        : skillsDist < SECTION_ACTIVE_ENTER
       if (nextSkillsActive !== skillsWasActive) {
         skillsWasActive = nextSkillsActive
         setSkillsActive(nextSkillsActive)
@@ -228,7 +243,7 @@ export default function App() {
                 id={s.id}
                 title={s.title}
                 markdown={s.raw}
-                active={s.id === 'skills' ? skillsActive : true}
+                active={s.id === 'projects' ? projectsActive : s.id === 'skills' ? skillsActive : true}
               />
             )}
           </section>

@@ -29,8 +29,8 @@ const STERION_FONT_URL = `${import.meta.env.BASE_URL}fonts/Sterion.ttf`
 const MAX_FRAME_DELTA = 0.05
 const ENV_BAKE_FRAMES = 4
 const HEADING_ENV_RESOLUTION = 256
-const HEADING_WIDTH_FIT = 0.84
-const HEADING_HEIGHT_FIT = 0.62
+const HEADING_WIDTH_FIT = 0.9
+const HEADING_HEIGHT_FIT = 0.72
 
 class HeadingCanvasBoundary extends Component {
   constructor(props) {

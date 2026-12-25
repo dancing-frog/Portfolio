@@ -8,6 +8,7 @@ const SNAP_MAX_W = 320, SNAP_MAX_H = 96, SNAP_MAGNET_DRIFT = 0.08, CLICK_DRAG_MA
 const FOLLOW_LERP = 0.45, SNAP_POS_LERP = 0.65, SNAP_MORPH_LERP = 0.58, STRETCH_LERP = 0.38
 const MAX_STRETCH_X = 0.12, MAX_STRETCH_Y = 0.10, STRETCH_SPEED_REF = 30, SETTLE_EPS = 0.002
 const INTERACTIVE_SELECTOR = 'a, button, [role="button"], input, textarea, select, label, [data-cursor="interactive"]'
+const NO_LENS_SELECTOR = '[data-cursor="no-lens"]'
 const DEFAULT_BOX = { x: -FIELD_SIZE, y: -FIELD_SIZE, w: REST_DIAMETER, h: REST_DIAMETER, r: REST_RADIUS }
 
 const clamp = (val, min, max) => Math.max(min, Math.min(max, val))
@@ -95,6 +96,19 @@ function findNearestSnapTarget(px, py, currentEl) {
   return bestEl
 }
 
+function isInsideNoLensZone(px, py) {
+  for (const el of document.querySelectorAll(NO_LENS_SELECTOR)) {
+    if (el.dataset?.cursor !== 'no-lens') continue
+    const rect = el.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) continue
+    if (px < rect.left || px > rect.right || py < rect.top || py > rect.bottom) continue
+    const cs = getComputedStyle(el)
+    if (cs.visibility === 'hidden' || cs.pointerEvents === 'none' || cs.opacity === '0') continue
+    return true
+  }
+  return false
+}
+
 function getSnapGeometry(el) {
   if (!el || !el.isConnected) return null
   const rect = el.getBoundingClientRect()
@@ -136,15 +150,15 @@ export default function BlackHoleCursor() {
     const pulseOrigin = { ...DEFAULT_BOX }
     const cursor = {
       ...DEFAULT_BOX, rawX: -FIELD_SIZE, rawY: -FIELD_SIZE, downX: -FIELD_SIZE, downY: -FIELD_SIZE,
-      raf: 0, prevTime: 0, initialized: false, visible: false, hoverEl: null,
+      raf: 0, prevTime: 0, initialized: false, visible: false, hoverEl: null, noLens: false,
       snapT: 0, stretch: 0, angle: 0, pulseStart: -Infinity, pulseSnapped: false, lastScale: -1,
     }
 
     const setVisibility = (next) => {
       if (cursor.visible === next) return
       cursor.visible = next
-      setOpticalVisible(lensEl, next && !cursor.hoverEl)
-      setOpticalVisible(rimEl, next && !cursor.hoverEl)
+      setOpticalVisible(lensEl, next && !cursor.hoverEl && !cursor.noLens)
+      setOpticalVisible(rimEl, next && !cursor.hoverEl && !cursor.noLens)
       if (coreEl) coreEl.style.opacity = next ? '1' : '0'
       if (dotEl) dotEl.style.opacity = next ? '1' : '0'
       if (!next && shockEl) shockEl.style.opacity = '0'
@@ -193,7 +207,8 @@ export default function BlackHoleCursor() {
 
       if (dotEl) dotEl.style.transform = `translate3d(${cursor.rawX.toFixed(2)}px, ${cursor.rawY.toFixed(2)}px, 0)`
 
-      const showOptical = cursor.visible && !isSnapped
+      const suppressLens = isSnapped || cursor.noLens
+      const showOptical = cursor.visible && !suppressLens
       setOpticalVisible(lensEl, showOptical)
       setOpticalVisible(rimEl, showOptical)
       if (showOptical) {
@@ -216,7 +231,7 @@ export default function BlackHoleCursor() {
       paintShockRing(shockEl, pulseActive && cursor.visible ? elapsedPulse / PULSE_DURATION_MS : 0, cursor.pulseSnapped ? 14 : 18, cursor.pulseSnapped ? 0.96 : 0.72, pulseOrigin)
 
       if (useSvgLens && dispRef.current) {
-        const nextScale = isSnapped ? 0 : BASE_SCALE + pulse * PULSE_SCALE_SPIKE
+        const nextScale = suppressLens ? 0 : BASE_SCALE + pulse * PULSE_SCALE_SPIKE
         if (nextScale !== cursor.lastScale) {
           dispRef.current.scale.baseVal = nextScale
           cursor.lastScale = nextScale
@@ -230,13 +245,14 @@ export default function BlackHoleCursor() {
     }
 
     const wake = () => { cursor.raf ||= requestAnimationFrame(applyFrame) }
-    const hideCursor = () => { cursor.hoverEl = null; setVisibility(false) }
+    const hideCursor = () => { cursor.hoverEl = null; cursor.noLens = false; setVisibility(false) }
 
     const movePointer = (clientX, clientY) => {
       cursor.rawX = clientX
       cursor.rawY = clientY
       if (!cursor.initialized) { cursor.initialized = true; cursor.x = clientX; cursor.y = clientY }
       cursor.hoverEl = findNearestSnapTarget(clientX, clientY, cursor.hoverEl)
+      cursor.noLens = isInsideNoLensZone(clientX, clientY)
       setVisibility(true)
       wake()
     }
@@ -267,11 +283,14 @@ export default function BlackHoleCursor() {
     const onScroll = () => {
       if (!cursor.visible) return
       cursor.hoverEl = findNearestSnapTarget(cursor.rawX, cursor.rawY, cursor.hoverEl)
+      cursor.noLens = isInsideNoLensZone(cursor.rawX, cursor.rawY)
       wake()
     }
 
     const bindings = [
       [window, 'pointermove', onPointerMove, { passive: true }],
+      [window, 'pointerover', onScroll, { passive: true }],
+      [window, 'pointerout', onScroll, { passive: true }],
       [window, 'pointerdown', onPointerDown, { passive: true }],
       [window, 'click', onClick],
       [window, 'scroll', onScroll, { passive: true }],

@@ -269,8 +269,10 @@ test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and
   assert.ok(html.includes('<h1>Vaibhav Kalani, Kalani Vaibhav</h1>'))
   assert.ok(html.includes('about-stage'))
   assert.ok(html.includes('section-panel--about'))
-  assert.ok(html.includes('section-panel--projects'))
-  assert.ok(html.includes('role="tablist"'))
+  assert.ok(html.includes('projects-meteors-stage'))
+  assert.ok(html.includes('<h2>Projects</h2>'))
+  assert.ok(html.includes('/assets/meteor.png'))
+  assert.equal((html.match(/class="project-meteor"/g) ?? []).length, 4)
   assert.ok(html.includes('skills-diagram'))
   assert.ok(html.includes('chrome-heading'))
   assert.ok(html.includes('<h2>Skills</h2>'))
@@ -417,7 +419,10 @@ test('BlackHoleCursor disables completely on touch/coarse pointer and enables SV
 test('BlackHoleCursor proximity snap halts distortion, keeps highlight horizontal, pulses on click, and cleans up', async () => {
   const env = installBrowserEnv({ finePointer: true, chromium: true })
   const navLink = env.makeInteractive({ left: 300, top: 20, width: 80, height: 24 })
-  const interactives = [navLink]
+  const meteorZone = Object.assign(env.makeInteractive({ left: 600, top: 400, width: 180, height: 180 }), {
+    dataset: { cursor: 'no-lens' },
+  })
+  const interactives = [navLink, meteorZone]
   globalThis.document.querySelectorAll = () => interactives
 
   const lens = makeStyleElement('div')
@@ -460,10 +465,26 @@ test('BlackHoleCursor proximity snap halts distortion, keeps highlight horizonta
   assert.ok(parseFloat(shock.style.opacity) > 0.3, 'Expected visible click shockwave ring')
   assert.equal(disp.scale.baseVal, 0, 'Distortion must remain 0 during snapped click')
 
+  // Hovering a large data-cursor="no-lens" meteor stops black-hole lensing without snapping
+  env.emitWindow('pointermove', { clientX: 690, clientY: 490, pointerType: 'mouse' })
+  env.advanceFrame(16.67)
+  assert.equal(lens.style.visibility, 'hidden')
+  assert.equal(rim.style.visibility, 'hidden')
+  assert.equal(disp.scale.baseVal, 0)
+  assert.equal(core.dataset.snap, '')
+
+  // Moving back into open space after pulse settles restores resting optical lensing scale
+  env.emitWindow('pointermove', { clientX: 120, clientY: 320, pointerType: 'mouse' })
+  env.advanceFrame(420)
+  assert.equal(lens.style.visibility, 'visible')
+  assert.equal(disp.scale.baseVal, 56)
+
   // Unmount strips global cursor-hiding class and removes all window listeners
   harness.unmount()
   assert.ok(!env.rootClasses.has('bh-cursor-active'))
   assert.equal(env.listeners.get('pointermove')?.size ?? 0, 0)
+  assert.equal(env.listeners.get('pointerover')?.size ?? 0, 0)
+  assert.equal(env.listeners.get('pointerout')?.size ?? 0, 0)
   assert.equal(env.listeners.get('pointerdown')?.size ?? 0, 0)
   assert.equal(env.listeners.get('click')?.size ?? 0, 0)
 })
@@ -878,5 +899,86 @@ test('skillsDiagram projects cover anchors accurately and computes non-overlappi
   const mobile = buildSkillsDiagramLayout(rows, 390, 844)
   assert.equal(mobile.mode, 'compact')
   assert.equal(mobile.callouts.length, 7)
+})
+
+test('projectMeteors elastic physics preserves kinetic energy, prevents overlap, respects stopped meteor and clamped card', async () => {
+  const {
+    computeArenaBounds,
+    computeDetailCardRect,
+    createInitialMeteors,
+    repositionMeteorsOnResize,
+    stepMeteors,
+  } = await import('../src/projectMeteors.js')
+
+  // Verify transparent meteor.png asset exists and has valid PNG signature
+  const meteorBytes = readFileSync(path.join(ROOT_DIR, 'src', 'assets', 'meteor.png'))
+  assert.deepEqual([...meteorBytes.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10])
+
+  const vw = 1440
+  const vh = 900
+  const bounds = computeArenaBounds(vw, vh)
+  const meteors = createInitialMeteors(4, vw, vh)
+  assert.equal(meteors.length, 4)
+
+  const totalEnergy = (arr, skipIdx = -1) =>
+    arr.reduce((sum, m, idx) => (idx === skipIdx ? sum : sum + m.vx * m.vx + m.vy * m.vy), 0)
+
+  const initialE = totalEnergy(meteors)
+  assert.ok(initialE > 0)
+
+  // Simulate 600 frames (10 seconds) of free elastic bouncing
+  for (let frame = 0; frame < 600; frame += 1) {
+    stepMeteors(meteors, 1 / 60, bounds)
+    for (const m of meteors) {
+      assert.ok(m.x - m.r >= bounds.left - 0.1 && m.x + m.r <= bounds.right + 0.1, 'Meteor breached X walls')
+      assert.ok(m.y - m.r >= bounds.top - 0.1 && m.y + m.r <= bounds.bottom + 0.1, 'Meteor breached Y walls')
+    }
+    for (let i = 0; i < meteors.length; i += 1) {
+      for (let j = i + 1; j < meteors.length; j += 1) {
+        const dist = Math.hypot(meteors[j].x - meteors[i].x, meteors[j].y - meteors[i].y)
+        assert.ok(dist >= meteors[i].r + meteors[j].r - 0.5, `Meteors ${i} and ${j} overlapped (dist=${dist})`)
+      }
+    }
+  }
+  const afterFreeE = totalEnergy(meteors)
+  assert.ok(Math.abs(afterFreeE - initialE) / initialE < 1e-6, 'Elastic bouncing must not lose momentum/energy')
+
+  // Hover-stop meteor 0 with an open detail screen directly over it: meteor 0 freezes, others bounce clear
+  const frozenX = meteors[0].x
+  const frozenY = meteors[0].y
+  const cardRect = computeDetailCardRect(frozenX, frozenY, 450, 310, vw, vh)
+  const movingEBefore = totalEnergy(meteors, 0)
+  for (let frame = 0; frame < 300; frame += 1) {
+    stepMeteors(meteors, 1 / 60, bounds, { pausedIndex: 0, obstacleRect: cardRect })
+    assert.equal(meteors[0].x, frozenX, 'Stopped meteor X must remain fixed')
+    assert.equal(meteors[0].y, frozenY, 'Stopped meteor Y must remain fixed')
+    for (let i = 1; i < meteors.length; i += 1) {
+      const m = meteors[i]
+      const distToStopped = Math.hypot(m.x - frozenX, m.y - frozenY)
+      assert.ok(distToStopped >= m.r + meteors[0].r - 0.5, 'Moving meteor overlapped stopped meteor')
+      const cx = Math.max(cardRect.left, Math.min(cardRect.right, m.x))
+      const cy = Math.max(cardRect.top, Math.min(cardRect.bottom, m.y))
+      assert.ok(Math.hypot(m.x - cx, m.y - cy) >= m.r - 1, 'Moving meteor overlapped open detail card')
+    }
+  }
+  const movingEAfter = totalEnergy(meteors, 0)
+  assert.ok(Math.abs(movingEAfter - movingEBefore) / movingEBefore < 1e-6, 'Remaining meteors must preserve kinetic energy')
+
+  // Card clamping keeps detail overlay strictly inside viewport from every extreme corner
+  for (const [cx, cy] of [[0, 0], [vw, 0], [0, vh], [vw, vh]]) {
+    const clamped = computeDetailCardRect(cx, cy, 450, 320, vw, vh)
+    assert.ok(clamped.left >= 16 && clamped.right <= vw - 16)
+    assert.ok(clamped.top >= bounds.top - 12 && clamped.bottom <= vh - 16)
+  }
+
+  // Resize from desktop to mobile keeps zero overlaps
+  const mobileBounds = repositionMeteorsOnResize(meteors, 390, 844)
+  for (let i = 0; i < meteors.length; i += 1) {
+    assert.ok(meteors[i].x - meteors[i].r >= mobileBounds.left - 0.1)
+    assert.ok(meteors[i].x + meteors[i].r <= mobileBounds.right + 0.1)
+    for (let j = i + 1; j < meteors.length; j += 1) {
+      assert.ok(Math.hypot(meteors[j].x - meteors[i].x, meteors[j].y - meteors[i].y) >= meteors[i].r + meteors[j].r - 0.5)
+    }
+  }
 })
 

@@ -98,6 +98,7 @@ export default function SkillsDiagram({ title, markdown, active = true }) {
               <article
                 key={callout.key}
                 className={`skills-callout skills-callout--${callout.side}`}
+                data-cursor="no-lens"
                 style={{
                   left: `${callout.labelX}px`,
                   top: `${callout.labelY}px`,
@@ -119,6 +120,7 @@ export default function SkillsDiagram({ title, markdown, active = true }) {
             <article
               key={callout.key}
               className="skills-callout skills-callout--compact"
+              data-cursor="no-lens"
               style={{ '--callout-delay': `${callout.revealIndex * CALLOUT_STAGGER_MS}ms` }}
             >
               <h3 className="skills-callout-title">{callout.label}</h3>
