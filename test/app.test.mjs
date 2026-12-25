@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import React, { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { transformWithOxc } from 'vite'
@@ -11,12 +11,18 @@ const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const PORTFOLIO_MD = readFileSync(path.join(ROOT_DIR, 'src', 'portfolio.md'), 'utf8')
 let moduleSeq = 0
 
+function resolvePackageUrl(specifier) {
+  return import.meta.resolve(specifier)
+}
+
 async function loadComponent(relPath, reactImpl = React) {
   const fullPath = path.join(ROOT_DIR, relPath)
+  const dirPath = path.dirname(fullPath)
   const raw = readFileSync(fullPath, 'utf8')
   const { code } = await transformWithOxc(raw, fullPath, { lang: 'jsx' })
 
-  const rewritten = code
+  const localJsxImports = []
+  let rewritten = code
     .replace(/import\.meta\.env\.BASE_URL/g, '"/"')
     .replace(/import\s+['"][^'"]+\.css['"];?/g, '')
     .replace(
@@ -26,6 +32,18 @@ async function loadComponent(relPath, reactImpl = React) {
     .replace(
       /import\s+(\w+)\s+from\s+['"]\.\/portfolio\.md\?raw['"];?/g,
       (_, id) => `const ${id} = ${JSON.stringify(PORTFOLIO_MD)};`,
+    )
+    .replace(
+      /import\s+(\w+)\s+from\s+['"](\.[^'"]+\.jsx)['"];?/g,
+      (_, id, localRel) => {
+        const key = `local_${moduleSeq++}`
+        localJsxImports.push({ key, target: path.relative(ROOT_DIR, path.resolve(dirPath, localRel)) })
+        return `const ${id} = globalThis.__TEST_LOCAL__[${JSON.stringify(key)}];`
+      },
+    )
+    .replace(
+      /from\s+['"](\.[^'"]+\.js)['"]/g,
+      (_, localRel) => `from ${JSON.stringify(pathToFileURL(path.resolve(dirPath, localRel)).href)}`,
     )
     .replace(
       /import\s+\{([^}]+)\}\s+from\s+['"]react['"];?/g,
@@ -39,6 +57,15 @@ async function loadComponent(relPath, reactImpl = React) {
       /import\s+\{([^}]+)\}\s+from\s+['"]react\/jsx-runtime['"];?/g,
       (_, names) => `const {${names.replace(/\bas\b/g, ':')}} = globalThis.__TEST_JSX__;`,
     )
+    .replace(
+      /from\s+['"](three|@react-three\/fiber|@react-three\/drei|three-custom-shader-material|maath)['"]/g,
+      (_, pkg) => `from ${JSON.stringify(resolvePackageUrl(pkg))}`,
+    )
+
+  globalThis.__TEST_LOCAL__ ??= {}
+  for (const dep of localJsxImports) {
+    globalThis.__TEST_LOCAL__[dep.key] = await loadComponent(dep.target, reactImpl)
+  }
 
   const jsxRuntime = await import('react/jsx-runtime')
   globalThis.__TEST_REACT__ = reactImpl
@@ -54,6 +81,7 @@ function makeStyleElement(tag = 'div', extra = {}) {
     style: {},
     dataset: {},
     isConnected: true,
+    setAttribute: () => { },
     ...extra,
   }
 }
@@ -87,6 +115,8 @@ function installBrowserEnv({ finePointer = true, chromium = true, reducedMotion 
   }
 
   globalThis.window = globalThis
+  globalThis.location = { protocol: 'http:', href: 'http://localhost/' }
+  globalThis.innerWidth = 1440
   globalThis.innerHeight = 1000
   Object.defineProperty(globalThis, 'scrollY', { get: () => scrollTop, configurable: true })
   globalThis.scrollTo = ({ top }) => { scrollTop = top }
@@ -100,8 +130,8 @@ function installBrowserEnv({ finePointer = true, chromium = true, reducedMotion 
   globalThis.CSS = {
     supports: (prop, val) => chromium && prop === 'backdrop-filter' && val.startsWith('url('),
   }
-  globalThis.Element = class MockElement {}
-  globalThis.Node = class MockNode {}
+  globalThis.Element = class MockElement { }
+  globalThis.Node = class MockNode { }
   globalThis.Image = class MockImage {
     constructor() {
       this.complete = true
@@ -111,8 +141,8 @@ function installBrowserEnv({ finePointer = true, chromium = true, reducedMotion 
   }
   globalThis.matchMedia = (query) => ({
     matches: query.includes('pointer: fine') ? finePointer : query.includes('reduce') ? reducedMotion : false,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: () => { },
+    removeEventListener: () => { },
   })
   globalThis.getComputedStyle = (el) => ({
     borderRadius: el._borderRadius ?? '0px',
@@ -187,8 +217,9 @@ function mountWithEffects(Component, refNodes) {
 
   const fakeReact = {
     ...React,
-    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+    useState: (init) => [typeof init === 'function' ? init() : init, () => { }],
     useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
     useRef: (init) => {
       const r = { current: refIdx < refNodes.length ? refNodes[refIdx] : init }
       refIdx += 1
@@ -196,6 +227,7 @@ function mountWithEffects(Component, refNodes) {
       return r
     },
     useEffect: (fn) => { effects.push(fn) },
+    useLayoutEffect: (fn) => { effects.push(fn) },
   }
 
   return {
@@ -438,5 +470,205 @@ test('BlackHoleCursor respects prefers-reduced-motion, touch fallback on hybrid 
   env.emitRoot('mouseleave')
   assert.equal(core.style.opacity, '0')
   harness.unmount()
+})
+
+test('Sterion TTF parses cleanly with all hero glyphs, finite beveled normals, and exact hanging-comma centering', async () => {
+  const THREE = await import('three')
+  const { TextGeometry } = await import('three-stdlib')
+  const {
+    HERO_COMMA,
+    HERO_LINE_1,
+    HERO_LINE_2,
+    HERO_REQUIRED_GLYPHS,
+    STERION_TEXT_OPTIONS,
+    computeLockupLayout,
+    computeResponsiveScale,
+    parseSterionFont,
+    smoothBevelNormals,
+  } = await import('../src/heroChromeConfig.js')
+
+  const buf = readFileSync(path.join(ROOT_DIR, 'public', 'fonts', 'Sterion.ttf'))
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+  const { fontData, font } = parseSterionFont(ab)
+
+  assert.equal(fontData.familyName, 'Sterion')
+  for (const ch of HERO_REQUIRED_GLYPHS) {
+    assert.ok(fontData.glyphs[ch], `Missing Sterion glyph ${JSON.stringify(ch)}`)
+  }
+
+  const layout = computeLockupLayout(fontData)
+  const geomOpts = { ...STERION_TEXT_OPTIONS, font }
+  const g1 = new TextGeometry(HERO_LINE_1, geomOpts)
+  const gc = new TextGeometry(HERO_COMMA, geomOpts)
+  const g2 = new TextGeometry(HERO_LINE_2, geomOpts)
+
+  for (const [name, g] of [['line1', g1], ['comma', gc], ['line2', g2]]) {
+    g.computeBoundingBox()
+    g.computeVertexNormals()
+    const pos = g.attributes.position
+    const norm = g.attributes.normal
+    assert.ok(pos.count > 0, `Expected vertices for ${name}`)
+    for (let i = 0; i < pos.count; i += 1) {
+      assert.ok(Number.isFinite(pos.getX(i)) && Number.isFinite(pos.getY(i)) && Number.isFinite(pos.getZ(i)))
+      assert.ok(Number.isFinite(norm.getX(i)) && Number.isFinite(norm.getY(i)) && Number.isFinite(norm.getZ(i)))
+    }
+    // Verify front & back cap normals are not inverted
+    const maxZ = g.boundingBox.max.z
+    const minZ = g.boundingBox.min.z
+    const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3()
+    const abV = new THREE.Vector3(), acV = new THREE.Vector3(), faceN = new THREE.Vector3()
+    for (let i = 0; i < pos.count; i += 3) {
+      vA.fromBufferAttribute(pos, i)
+      vB.fromBufferAttribute(pos, i + 1)
+      vC.fromBufferAttribute(pos, i + 2)
+      abV.subVectors(vB, vA)
+      acV.subVectors(vC, vA)
+      faceN.crossVectors(abV, acV)
+      if (faceN.lengthSq() > 1e-12) {
+        if (Math.abs(vA.z - maxZ) < 1e-4 && Math.abs(vB.z - maxZ) < 1e-4 && Math.abs(vC.z - maxZ) < 1e-4) {
+          assert.ok(faceN.z > 0, `Inverted front face in ${name}`)
+        }
+        if (Math.abs(vA.z - minZ) < 1e-4 && Math.abs(vB.z - minZ) < 1e-4 && Math.abs(vC.z - minZ) < 1e-4) {
+          assert.ok(faceN.z < 0, `Inverted back face in ${name}`)
+        }
+      }
+    }
+  }
+
+  // Hanging-comma optical centering: both names centered dead-on x = 0, comma hangs right of Line 1
+  const line1Center = (g1.boundingBox.min.x + g1.boundingBox.max.x) / 2 + layout.line1OffsetX
+  const line2Center = (g2.boundingBox.min.x + g2.boundingBox.max.x) / 2 + layout.line2OffsetX
+  assert.ok(Math.abs(line1Center) < 1e-5, `Line 1 must center on x=0, got ${line1Center}`)
+  assert.ok(Math.abs(line2Center) < 1e-5, `Line 2 must center on x=0, got ${line2Center}`)
+
+  const line1RightEdge = g1.boundingBox.max.x + layout.line1OffsetX
+  const commaLeftEdge = gc.boundingBox.min.x + layout.commaOffsetX
+  assert.ok(commaLeftEdge > line1RightEdge, 'Comma must sit strictly right of Line 1 without overlapping')
+  assert.ok(layout.line1BaselineY > layout.line2BaselineY, 'Line 1 must sit above Line 2')
+
+  // Responsive viewport fit keeps full lockup (including hanging comma) inside both desktop & mobile viewports
+  const desktopScale = computeResponsiveScale(11.0, 6.88, layout)
+  const mobileScale = computeResponsiveScale(3.18, 6.88, layout)
+  assert.ok(desktopScale * layout.lockupWidth < 11.0, 'Desktop scale must prevent horizontal clipping')
+  assert.ok(mobileScale * layout.lockupWidth < 3.18, 'Mobile scale must prevent horizontal clipping')
+  assert.ok(desktopScale > mobileScale, 'Desktop scale should exceed narrow mobile scale')
+
+  // smoothBevelNormals smooths curved bevel rings while preserving finite normals and zero cap distortion
+  const smoothedComma = smoothBevelNormals(gc)
+  assert.equal(smoothedComma.userData.creasedNormalsApplied, true)
+  const smNorm = smoothedComma.attributes.normal
+  for (let i = 0; i < smNorm.count; i += 1) {
+    assert.ok(Number.isFinite(smNorm.getX(i)) && Number.isFinite(smNorm.getY(i)) && Number.isFinite(smNorm.getZ(i)))
+  }
+  smoothedComma.dispose()
+
+  g1.dispose()
+  gc.dispose()
+  g2.dispose()
+})
+
+test('CustomShaderMaterial liquid-chrome configuration extends MeshPhysicalMaterial with zero glow and clean fallback', async () => {
+  const THREE = await import('three')
+  const { default: VanillaCSM } = await import('three-custom-shader-material/vanilla')
+  const {
+    CHROME_MATERIAL_PARAMS,
+    CHROME_SWEEP_FRAGMENT_SHADER,
+    CHROME_SWEEP_PATCH_MAP,
+    CHROME_SWEEP_VERTEX_SHADER,
+    createChromeSweepUniforms,
+  } = await import('../src/heroChromeConfig.js')
+
+  assert.equal(CHROME_MATERIAL_PARAMS.color, '#ffffff')
+  assert.equal(CHROME_MATERIAL_PARAMS.metalness, 1.0)
+  assert.equal(CHROME_MATERIAL_PARAMS.roughness, 0.035)
+  assert.equal(CHROME_MATERIAL_PARAMS.clearcoat, 1.0)
+  assert.equal(CHROME_MATERIAL_PARAMS.clearcoatRoughness, 0.02)
+  assert.equal(CHROME_MATERIAL_PARAMS.envMapIntensity, 2.4)
+
+  const uniforms = createChromeSweepUniforms()
+  const mat = new VanillaCSM({
+    baseMaterial: THREE.MeshPhysicalMaterial,
+    vertexShader: CHROME_SWEEP_VERTEX_SHADER,
+    fragmentShader: CHROME_SWEEP_FRAGMENT_SHADER,
+    patchMap: CHROME_SWEEP_PATCH_MAP,
+    uniforms,
+    ...CHROME_MATERIAL_PARAMS,
+  })
+  assert.equal(mat.type, 'MeshPhysicalMaterial')
+  assert.equal(mat.metalness, 1.0)
+  assert.equal(mat.clearcoat, 1.0)
+  assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('#38f2ff'))
+  assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('#6e8bff'))
+  assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('#ffffff'))
+  assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('#d66bff'))
+  assert.ok(CHROME_SWEEP_FRAGMENT_SHADER.includes('#ff5ec4'))
+
+  // Guard against GLSL identifier collisions with Three.js's expanded physical vertex/fragment main()
+  const expandIncludes = (src) => {
+    let out = src
+    for (let pass = 0; pass < 8; pass += 1) {
+      const next = out.replace(/#include\s+<([\w\d_]+)>/g, (_, name) => THREE.ShaderChunk[name] ?? '')
+      if (next === out) break
+      out = next
+    }
+    return out
+  }
+  const baseVert = expandIncludes(THREE.ShaderLib.physical.vertexShader)
+  const baseFrag = expandIncludes(THREE.ShaderLib.physical.fragmentShader)
+  const extractMainAndTopLevelDecls = (glsl) => {
+    const mainStart = glsl.search(/void\s+main\s*\(\s*\)\s*\{/)
+    const mainBody = mainStart >= 0 ? glsl.slice(mainStart) : glsl
+    const topDecls = [...glsl.slice(0, Math.max(0, mainStart)).matchAll(/^\s*(?:uniform|varying)\s+\w+\s+([A-Za-z_]\w*)\b/gm)].map((m) => m[1])
+    const mainDecls = [...mainBody.matchAll(/\b(?:float|int|bool|vec[234]|mat[234])\s+([A-Za-z_]\w*)\b/g)].map((m) => m[1])
+    return [...topDecls, ...mainDecls].filter((name) => !name.startsWith('csm_'))
+  }
+  for (const name of extractMainAndTopLevelDecls(CHROME_SWEEP_VERTEX_SHADER)) {
+    assert.ok(!new RegExp(`\\b${name}\\b`).test(baseVert), `Vertex shader identifier collides with Three.js: ${name}`)
+  }
+  for (const name of extractMainAndTopLevelDecls(CHROME_SWEEP_FRAGMENT_SHADER)) {
+    assert.ok(!new RegExp(`\\b${name}\\b`).test(baseFrag), `Fragment shader identifier collides with Three.js: ${name}`)
+  }
+  mat.dispose()
+
+  // Headless / no-WebGL fallback renders accessible sr-only h1 + stacked hanging-comma fallback
+  installBrowserEnv()
+  const ChromeHeroText = await loadComponent('src/ChromeHeroText.jsx')
+  const html = renderToStaticMarkup(createElement(ChromeHeroText, { title: 'Vaibhav Kalani, Kalani Vaibhav' }))
+  assert.ok(html.includes('class="sr-only"'))
+  assert.ok(html.includes('<h1>Vaibhav Kalani, Kalani Vaibhav</h1>'))
+  assert.ok(html.includes('class="hero-fallback"'))
+  assert.ok(html.includes('Vaibhav Kalani<span class="hero-fallback-comma">,</span>'))
+  assert.ok(html.includes('>Kalani Vaibhav</span>'))
+
+  // Pointer parallax listener registers when WebGL is present and cleans up cleanly on unmount
+  const envWebGL = installBrowserEnv({ reducedMotion: false })
+  const origCreateEl = globalThis.document.createElement
+  globalThis.document.createElement = (tag) => {
+    if (tag === 'canvas') {
+      return {
+        width: 0,
+        height: 0,
+        getContext: (kind) => (kind === 'webgl2' || kind === 'webgl' ? { getParameter: () => 'WebGL 2.0' } : null),
+      }
+    }
+    return origCreateEl(tag)
+  }
+  const origFetch = globalThis.fetch
+  globalThis.fetch = () => new Promise(() => { })
+  try {
+    const harness = mountWithEffects(null, [])
+    const HeroWithEffects = await loadComponent('src/ChromeHeroText.jsx', harness.fakeReact)
+    HeroWithEffects({ title: 'Vaibhav Kalani, Kalani Vaibhav', scrollProgressRef: { current: 0 } })
+    harness.runEffects()
+    assert.equal(envWebGL.listeners.get('pointermove')?.size ?? 0, 1)
+    assert.equal(envWebGL.listeners.get('blur')?.size ?? 0, 1)
+    assert.equal(envWebGL.rootListeners.get('mouseleave')?.size ?? 0, 1)
+    harness.unmount()
+    assert.equal(envWebGL.listeners.get('pointermove')?.size ?? 0, 0)
+    assert.equal(envWebGL.listeners.get('blur')?.size ?? 0, 0)
+    assert.equal(envWebGL.rootListeners.get('mouseleave')?.size ?? 0, 0)
+  } finally {
+    globalThis.fetch = origFetch
+  }
 })
 

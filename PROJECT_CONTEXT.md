@@ -8,7 +8,7 @@
 
 - **Project:** Personal portfolio website for **Vaibhav Kalani** (B.Tech. Computer and Communication Engineering, Class of 2027, LNMIIT Rajasthan).
 - **Repository:** `https://github.com/dancing-frog/Portfolio.git` (`main` branch).
-- **Stack:** React 19 + Vite 8, plain JavaScript/JSX (`"type": "module"`), vanilla CSS, Oxlint, Node built-in test runner (`node --test`).
+- **Stack:** React 19 + Vite 8 + Three.js + React Three Fiber + Drei + `three-custom-shader-material` + `maath`, plain JavaScript/JSX (`"type": "module"`), vanilla CSS, Oxlint, Node built-in test runner (`node --test`).
 - **Content Source of Truth:** All resume/portfolio copy lives in `src/portfolio.md` (populated from `Resume_Vaibhav_Kalani.pdf`, including extracted hyperlinks).
 
 ---
@@ -25,6 +25,10 @@
 ├── PROJECT_CONTEXT.md
 ├── vite.config.js
 ├── public/
+│   ├── fonts/
+│   │   └── Sterion.ttf              (SterionRegular TTF display font for 3D chrome hero)
+│   ├── hdri/
+│   │   └── studio_small_03_1k.hdr   (CC0 Poly Haven high-contrast studio HDRI)
 │   └── frames/
 │       ├── 0/   (00.webp … 95.webp — Hero ↔ About 1280×720 frames)
 │       ├── 1/   (00.webp … 95.webp — About ↔ Projects 1280×720 frames)
@@ -33,6 +37,8 @@
 ├── src/
 │   ├── App.jsx
 │   ├── BlackHoleCursor.jsx
+│   ├── ChromeHeroText.jsx
+│   ├── heroChromeConfig.js
 │   ├── index.css
 │   ├── main.jsx
 │   ├── portfolio.md
@@ -54,7 +60,7 @@
 
 ## 3. Tech Stack, Dependencies & Commands (`package.json`)
 
-- **Dependencies (2):** `react` (`^19.3.1`), `react-dom` (`^19.3.1`)
+- **Dependencies (7):** `react` (`^19.3.1`), `react-dom` (`^19.3.1`), `three` (`^0.188.0`), `@react-three/fiber` (`^9.8.2`), `@react-three/drei` (`^10.7.9`), `three-custom-shader-material` (`^6.4.0`), `maath` (`^0.10.8`)
 - **Dev Dependencies (3):** `vite` (`^8.4.5`), `@vitejs/plugin-react` (`^6.3.1`), `oxlint` (`^1.98.0`)
 - **Scripts:**
   - `npm run dev` — Start Vite dev server.
@@ -84,6 +90,12 @@ Each section occupies one viewport (`100vh`) with **no intra-section scrolling**
 - **`index.html` & `vite.config.js`** — Minimal HTML5 entry (`Vaibhav Kalani`) and Vite React config.
 - **`src/main.jsx`** — Loads `./index.css` once and mounts `<App />` + `<BlackHoleCursor />` inside `StrictMode`.
 - **`src/portfolio.md`** — `# Vaibhav Kalani, Kalani Vaibhav` followed by five `## ` sections (`About and Education` including Cybros coordinator role, `Projects`, `Skills`, `Achievements`, `Get in Touch`) with full copy, tech stacks, and URLs.
+- **`src/heroChromeConfig.js` & `src/ChromeHeroText.jsx`** — Real 3D extruded liquid-chrome hero lockup built with Three.js + React Three Fiber + Drei + `three-custom-shader-material` + `maath`, loading `public/fonts/Sterion.ttf`:
+  - Parses `public/fonts/Sterion.ttf` via `TTFLoader.parse()` + `FontLoader.parse()` (`three-stdlib`, local bundled `opentype.js`) and renders with `@react-three/drei` `<Text3D>` (`bevelEnabled: true`, `bevelThickness: 0.14`, `bevelSize: 0.028`, `bevelSegments: 10`, `curveSegments: 20`, `height: 0.16`, `letterSpacing: 0.065`) plus `toCreasedNormals` (`20°`) bevel smoothing so all curved bevels roll smoothly while flat mirror caps stay distortion-free and Sterion's `l → a` join has clean air clearance.
+  - Renders `"Vaibhav Kalani"`, `","`, and `"Kalani Vaibhav"` as separate `<Text3D>` meshes so both names center dead-on `x = 0` with the comma hanging optically right of Line 1 at Sterion's exact advance width.
+  - Uses `<CustomShaderMaterial baseMaterial={THREE.MeshPhysicalMaterial}>` (`#ffffff`, `metalness: 1.0`, `roughness: 0.035`, `clearcoat: 1.0`, `clearcoatRoughness: 0.02`, `envMapIntensity: 2.4`) lit by `<Environment resolution={512} frames={4} files="/hdri/studio_small_03_1k.hdr">` augmented with high-intensity white `<Lightformer>` softbox strips and stark black negative-fill ribbons on a transparent `ACESFilmicToneMapping` `<Canvas dpr={[1, 2]}>` with strictly zero bloom/glow and `pointer-events: none`.
+  - Injects a world-space normal-warped `120deg` prismatic ribbon (`#38f2ff -> #6e8bff -> #ffffff -> #d66bff -> #ff5ec4`) sweeping left-to-right from top-left of Line 1 down-right through Line 2 with a pure-chrome rest beat (`csm_DiffuseColor` + `patchMap` specular sheen at `#include <lights_fragment_end>`).
+  - Drives pointer tilt (`±0.14 rad` Y / `±0.08 rad` X), layered Z-depth line translation (`z = ±0.18`), and scroll parallax (`heroScrollRef`) inside `useFrame` via `maath` `easing.dampE` / `easing.damp3`, with dynamic `useThree().viewport` scaling, accessible `.sr-only` `<h1>`, clean no-WebGL fallback, and `prefers-reduced-motion: reduce` freezing (`frameloop="demand"` after env bake).
 - **`src/App.jsx`** — Free-scrolling cosmic stage (`BG_COUNT = 5`, `BRIDGES = 4`, `FRAMES = 96`, `SPACE6_START = 4`):
   - **Bridged intervals (`0 < p < 4`):** Preloads bridge `0` immediately and bridges `1`–`3` after `150ms` (or on demand), blitting pre-decoded WebP frames onto `<canvas width={1280} height={720}>` with a `6%` (`FADE = 0.06`) crossfade into static backgrounds (`space1.jpg` ↔ `about.jpg` ↔ `projects.jpg` ↔ `skills.jpg` ↔ `achievements.jpg`).
   - **Choreographed `Achievements` → `Get in Touch` transition (`4 < p <= 5`, strictly transform-only, ZERO opacity fading):**
@@ -93,10 +105,11 @@ Each section occupies one viewport (`100vh`) with **no intra-section scrolling**
     - **Stage 3 (`42% → 85%`):** Three painted yellow stars (`star.png`) glide staggered with subtle rotation from top-left (`30%, 21%`), right (`81.5%, 41%`), and bottom-right (`57%, 76.5%`).
     - **Stage 4 (`62% → 100%`):** Black cat (`cat.png`, `height: 37%`, `left: 30.5%`, flush to `bottom: 0`) glides smoothly along the bottom edge from the right in front of the moon.
     - Cleanly reverses on scroll-up and respects `prefers-reduced-motion: reduce` (pauses moon rotation and snaps layers cleanly).
+  - **Hero integration (`Section 1`):** Feeds clamped hero scroll progress (`0..1`) via `heroScrollRef` directly into `<ChromeHeroText />` with zero React re-renders.
   - **Section headings & subtle edge-only snap:** Shared `applyDepthZoom` scales headings `1 → 2.5` outward / `0.4 → 1` inward (`SMOOTH = 14`, `EPS = 5e-4`); settles gently (`SNAP_DELAY = 120ms`) only when scrolling stops within `SNAP_EDGE = 0.18` of a section boundary.
 - **`src/BlackHoleCursor.jsx`** — Global single-unified-pixel-layer Black Hole Cursor (`184×184` precomputed two-zone SVG `<feDisplacementMap>` on Chromium, radial-masked CSS fallback on Safari/Firefox, `26px`/`34px` proximity magnetic snap with horizontal lock & immediate distortion cutoff, `400ms` cold/glassy prismatic click pulse, touch & reduced-motion guards).
-- **`src/index.css`** — Unified global stylesheet for the viewport stage, `.s0`–`.s4` backgrounds, `.s6*` Get in Touch layered scene (including toggleable `.s6-moon-tint`, `@keyframes s6-spin`, and reduced-motion pause), and `.bh-*` cursor layers.
-- **`test/app.test.mjs`** — Zero-dependency characterization test suite (`node:test` + Vite `transformWithOxc`) verifying 6-section parsing, scroll bridges, transform-only 4-stage `space6` transition & reversal, displacement map pixel zones, proximity snap distortion cutoff, click pulse, reduced motion, and cleanup.
+- **`src/index.css`** — Unified global stylesheet for the viewport stage, `@font-face` (`Sterion` pointing to `/fonts/Sterion.ttf` for the no-WebGL fallback), `.sr-only`, `.hero-lockup` / `.hero-canvas-wrap` / `.hero-fallback`, `.s0`–`.s4` backgrounds, `.s6*` Get in Touch layered scene (including toggleable `.s6-moon-tint`, `@keyframes s6-spin`, and reduced-motion rules), and `.bh-*` cursor layers.
+- **`test/app.test.mjs`** — Characterization test suite (`node:test` + Vite `transformWithOxc`) verifying 6-section parsing, real `Sterion.ttf` 3D `TextGeometry` hanging-comma centering, finite normals, `toCreasedNormals` bevel smoothing, responsive viewport scaling, `CustomShaderMaterial` (`MeshPhysicalMaterial`) sweep configuration, `ChromeHeroText` pointer listeners & fallback, scroll bridges, transform-only 4-stage `space6` transition & reversal, displacement map pixel zones, proximity snap distortion cutoff, click pulse, reduced motion, and cleanup.
 
 ---
 

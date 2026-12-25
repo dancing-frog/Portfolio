@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import ChromeHeroText from './ChromeHeroText.jsx'
 import md from './portfolio.md?raw'
 import moonImg from './assets/moon.png'
 import starImg from './assets/star.png'
@@ -84,6 +85,7 @@ setTimeout(() => { for (let bi = 1; bi < BRIDGES; bi += 1) loadBridge(bi) }, 150
 
 export default function App() {
   const stage = useRef(null)
+  const heroScrollRef = useRef(0)
 
   useEffect(() => {
     const children = [...stage.current.children]
@@ -98,6 +100,7 @@ export default function App() {
 
     const paint = (rawP) => {
       const p = clamp(rawP, 0, sections.length - 1)
+      heroScrollRef.current = clamp(p, 0, 1)
       const bi = Math.floor(p), frac = p - bi
       let showCanvas = false
       if (bi < BRIDGES && frac > 0) {
@@ -204,7 +207,7 @@ export default function App() {
         </div>
         {sections.map((s, i) => (
           <section key={s.id} style={{ zIndex: sections.length - i + 3 }}>
-            {i ? <h2>{s.title}</h2> : <h1>{s.title}</h1>}
+            {i ? <h2>{s.title}</h2> : <ChromeHeroText title={s.title} scrollProgressRef={heroScrollRef} />}
           </section>
         ))}
       </main>
