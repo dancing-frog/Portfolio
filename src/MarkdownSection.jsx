@@ -52,7 +52,7 @@ function InlineNodes({ nodes, allowLinks = true }) {
   })
 }
 
-function ChromePanelStage({ heading, stageClass, headerClass, shellClass, panelClass, active, contentKey, children }) {
+function ChromePanelStage({ heading, stageClass, headerClass, shellClass, panelClass, active, mount3d, contentKey, children }) {
   const shellRef = useRef(null), panelRef = useRef(null), pointerRef = useRef({ x: 0, y: 0 })
   const [hasWebGL] = useState(supportsWebGL)
   const boxSize = useObservedSize(panelRef, { width: 0, height: 0 }, contentKey)
@@ -81,19 +81,19 @@ function ChromePanelStage({ heading, stageClass, headerClass, shellClass, panelC
 
   return (
     <div className={`chrome-panel-stage ${stageClass}`}>
-      <header className={`chrome-panel-header ${headerClass}`}><ChromeSectionHeading title={heading} active={active} /></header>
+      <header className={`chrome-panel-header ${headerClass}`}><ChromeSectionHeading title={heading} active={active} mount3d={mount3d} /></header>
       <div ref={shellRef} className={`chrome-panel-shell ${shellClass}${hasWebGL ? '' : ' chrome-panel-shell--fallback'}`} data-cursor="no-lens">
         <div ref={panelRef} className={`section-panel ${panelClass}`}>{children}</div>
-        <ChromeFrameBorder width={boxSize.width} height={boxSize.height} pointerRef={pointerRef} active={active} reducedMotion={reducedMotion} />
+        <ChromeFrameBorder width={boxSize.width} height={boxSize.height} pointerRef={pointerRef} active={active} reducedMotion={reducedMotion} mount3d={mount3d} />
       </div>
     </div>
   )
 }
 
-function AboutPanel({ markdown, active }) {
+function AboutPanel({ markdown, active, mount3d }) {
   const parsed = useMemo(() => parseAboutSection(markdown), [markdown])
   return (
-    <ChromePanelStage heading="About" stageClass="about-stage" headerClass="about-stage-header" shellClass="about-chrome-shell" panelClass="section-panel--about" active={active} contentKey={markdown}>
+    <ChromePanelStage heading="About" stageClass="about-stage" headerClass="about-stage-header" shellClass="about-chrome-shell" panelClass="section-panel--about" active={active} mount3d={mount3d} contentKey={markdown}>
       <div className="about-bio">{parsed.summary.map((p, i) => <p key={i} className="about-summary">{p}</p>)}</div>
       {parsed.subsections.length > 0 && (
         <div className="about-subsections">
@@ -117,11 +117,11 @@ function AboutPanel({ markdown, active }) {
   )
 }
 
-function ProjectsPanel({ title, markdown, active }) {
+function ProjectsPanel({ title, markdown, active, mount3d }) {
   const parsed = useMemo(() => parseProjectsSection(markdown), [markdown])
   const { projects } = parsed
   const stageRef = useRef(null), cardRef = useRef(null), meteorElRefs = useRef([]), meteorsRef = useRef(null)
-  const boundsRef = useRef(computeArenaBounds(1440, 900)), pausedRef = useRef(-1), obstacleRef = useRef(null)
+  const boundsRef = useRef(computeArenaBounds(1440, 900)), pausedRef = useRef(-1), obstacleRef = useRef(null), paintedRadiusRef = useRef(0)
   const [viewport, setViewport] = useState(() => readStageSize(null))
   const [activeIndex, setActiveIndex] = useState(null)
   const [pinned, setPinned] = useState(false)
@@ -135,13 +135,17 @@ function ProjectsPanel({ title, markdown, active }) {
   }
 
   const paintDom = useCallback(() => {
-    meteorsRef.current?.forEach((m, i) => {
-      const el = meteorElRefs.current[i]
-      if (!el) return
-      const d = `${m.r * 2}px`
-      el.style.width = d; el.style.height = d; el.style.setProperty?.('--meteor-diameter', d)
+    const meteors = meteorsRef.current
+    if (!meteors?.length) return
+    const r = meteors[0].r, sizeChanged = r !== paintedRadiusRef.current
+    if (sizeChanged) paintedRadiusRef.current = r
+    const d = sizeChanged ? `${r * 2}px` : ''
+    for (let i = 0; i < meteors.length; i += 1) {
+      const el = meteorElRefs.current[i], m = meteors[i]
+      if (!el) continue
+      if (sizeChanged) { el.style.width = d; el.style.height = d; el.style.setProperty?.('--meteor-diameter', d) }
       el.style.transform = `translate3d(${(m.x - m.r).toFixed(2)}px, ${(m.y - m.r).toFixed(2)}px, 0)`
-    })
+    }
   }, [])
 
   const closeCard = useCallback(() => {
@@ -217,7 +221,7 @@ function ProjectsPanel({ title, markdown, active }) {
 
   return (
     <div ref={stageRef} className="projects-meteors-stage" onPointerDown={(e) => { if (activeIndex !== null && !cardRef.current?.contains(e.target) && !e.target.closest?.('.project-meteor')) closeCard() }}>
-      <header className="projects-stage-header"><ChromeSectionHeading title={parsed.title || title} active={active} /></header>
+      <header className="projects-stage-header"><ChromeSectionHeading title={parsed.title || title} active={active} mount3d={mount3d} /></header>
       <div className="projects-meteors-arena">
         {projects.map((p, idx) => {
           const stopped = activeIndex === idx
@@ -284,7 +288,7 @@ function ProjectsPanel({ title, markdown, active }) {
   )
 }
 
-function SkillsPanel({ title, markdown, active }) {
+function SkillsPanel({ title, markdown, active, mount3d }) {
   const stageRef = useRef(null)
   const parsed = useMemo(() => parseKeyValueList(markdown), [markdown])
   const viewport = useObservedSize(stageRef, readStageSize(null), markdown)
@@ -292,7 +296,7 @@ function SkillsPanel({ title, markdown, active }) {
 
   return (
     <div ref={stageRef} className={`skills-diagram skills-diagram--${layout.mode}${active ? ' skills-diagram--revealed' : ''}`}>
-      <header className="skills-diagram-header"><ChromeSectionHeading title={parsed.title || title} active={active} /></header>
+      <header className="skills-diagram-header"><ChromeSectionHeading title={parsed.title || title} active={active} mount3d={mount3d} /></header>
       {layout.mode === 'diagram' ? (
         <>
           <svg className="skills-leader-svg" viewBox={`0 0 ${layout.viewW} ${layout.viewH}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
@@ -330,11 +334,11 @@ function SkillsPanel({ title, markdown, active }) {
   )
 }
 
-function AchievementsPanel({ title, markdown, active }) {
+function AchievementsPanel({ title, markdown, active, mount3d }) {
   const parsed = useMemo(() => parseMarkdownSection(markdown), [markdown])
   const items = parsed.blocks.flatMap((b) => (b.type === 'list' ? b.items : []))
   return (
-    <ChromePanelStage heading={parsed.title || title} stageClass="achievements-stage" headerClass="achievements-stage-header" shellClass="achievements-chrome-shell" panelClass="section-panel--achievements" active={active} contentKey={markdown}>
+    <ChromePanelStage heading={parsed.title || title} stageClass="achievements-stage" headerClass="achievements-stage-header" shellClass="achievements-chrome-shell" panelClass="section-panel--achievements" active={active} mount3d={mount3d} contentKey={markdown}>
       <ul className="achievements-list">{items.map((nodes, i) => <li key={i} className="achievements-item"><InlineNodes nodes={nodes} /></li>)}</ul>
     </ChromePanelStage>
   )
@@ -405,10 +409,10 @@ function ContactPanel({ title, markdown }) {
   )
 }
 
-export default function MarkdownSection({ id, title, markdown, active = true }) {
-  if (id === 'about-and-education') return <AboutPanel markdown={markdown} active={active} />
-  if (id === 'projects') return <ProjectsPanel title={title} markdown={markdown} active={active} />
-  if (id === 'skills') return <SkillsPanel title={title} markdown={markdown} active={active} />
-  if (id === 'achievements') return <AchievementsPanel title={title} markdown={markdown} active={active} />
+export default function MarkdownSection({ id, title, markdown, active = true, mount3d = true }) {
+  if (id === 'about-and-education') return <AboutPanel markdown={markdown} active={active} mount3d={mount3d} />
+  if (id === 'projects') return <ProjectsPanel title={title} markdown={markdown} active={active} mount3d={mount3d} />
+  if (id === 'skills') return <SkillsPanel title={title} markdown={markdown} active={active} mount3d={mount3d} />
+  if (id === 'achievements') return <AchievementsPanel title={title} markdown={markdown} active={active} mount3d={mount3d} />
   return <ContactPanel title={title} markdown={markdown} />
 }

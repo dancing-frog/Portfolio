@@ -7,11 +7,14 @@ import starImg from './assets/star.png'
 import catImg from './assets/cat.png'
 
 const FRAMES = 96, BRIDGES = 4, BG_COUNT = 5, SPACE6_START = 4, SPACE6_SKY_END = 0.4, REDUCED_MOTION_SNAP = 0.5
-const TRACKED_SECTIONS = { 'about-and-education': 1, projects: 2, skills: 3, achievements: 4 }
+const PRELOAD_CONCURRENCY = 6, MOUNT_NEAR_DIST = 1.35
+const TRACKED_SECTIONS = { home: 0, 'about-and-education': 1, projects: 2, skills: 3, achievements: 4 }
+const LAZY_3D_ORDER = ['about-and-education', 'projects', 'skills', 'achievements']
 const ACTIVE_ENTER = 0.58, ACTIVE_EXIT = 0.92, LEAVE = 2.5, ENTER = 0.4, SMOOTH = 14, FADE = 0.06, SNAP_EDGE = 0.18, SNAP_DELAY = 120, EPS = 5e-4
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
 const ease = (t) => t * t * (3 - 2 * t)
 const stageProgress = (t, start, end) => 1 - Math.pow(1 - clamp((t - start) / (end - start), 0, 1), 3)
+const hideEl = (el) => { if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden' }
 
 const RIM_POINTS = '-9.2,428.3 1.3,375.7 31.4,281.5 90.3,191.3 160.2,109.1 250.8,50.4 348.8,5.6 455.3,-11.0 553.9,-13.2 658.8,11.2 759.0,51.4 843.9,118.0 918.3,196.1 964.9,283.2 1000.7,375.2 1010.0,428.3'
 const SPACE6_STARS = [
@@ -25,20 +28,42 @@ const sections = md.split(/^## /m).map((raw, i) => {
   return { id: i ? title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') : 'home', label: i ? title : 'Home', title, raw }
 })
 
-const bridges = Array(BRIDGES).fill(null)
-const loadBridge = (bi) => (bridges[bi] ??= Array.from({ length: FRAMES }, (_, i) => {
-  const img = new Image()
-  img.src = `${import.meta.env.BASE_URL}frames/${bi}/${String(i).padStart(2, '0')}.webp`
-  img.decode?.().catch(() => {})
-  return img
-}))
-loadBridge(0)
-setTimeout(() => { for (let bi = 1; bi < BRIDGES; bi += 1) loadBridge(bi) }, 150)
+// Keyframe-strided order (8 -> 4 -> 2 -> 1) gives full-timeline scrub coverage in 12 frames before filling intermediates
+const STRIDED_FRAMES = (() => {
+  const seen = new Set(), order = []
+  for (const step of [8, 4, 2, 1]) {
+    for (let i = 0; i < FRAMES; i += step) if (!seen.has(i)) { seen.add(i); order.push(i) }
+  }
+  return order
+})()
+
+const bridges = Array.from({ length: BRIDGES }, () => Array(FRAMES).fill(null))
+function requestFrame(bi, idx, onSettled) {
+  let img = bridges[bi][idx]
+  if (img) return img
+  img = new Image()
+  img.decoding = 'async'
+  if (onSettled) { img.onload = onSettled; img.onerror = onSettled }
+  img.src = `${import.meta.env.BASE_URL}frames/${bi}/${String(idx).padStart(2, '0')}.webp`
+  return (bridges[bi][idx] = img)
+}
+
+function findBestLoadedFrame(bi, targetIdx) {
+  const exact = requestFrame(bi, targetIdx)
+  if (exact.complete && exact.naturalWidth) return [exact, targetIdx]
+  const row = bridges[bi]
+  for (let d = 1; d <= 8; d += 1) {
+    const lo = targetIdx - d, hi = targetIdx + d
+    if (lo >= 0 && row[lo]?.complete && row[lo].naturalWidth) return [row[lo], lo]
+    if (hi < FRAMES && row[hi]?.complete && row[hi].naturalWidth) return [row[hi], hi]
+  }
+  return [exact, targetIdx]
+}
 
 function applyDepthZoom(el, distance) {
-  const abs = Math.abs(distance), visible = abs < 1
-  el.style.visibility = visible ? 'visible' : 'hidden'
-  if (!visible) return false
+  const abs = Math.abs(distance)
+  if (abs >= 1) { hideEl(el); return false }
+  el.style.visibility = 'visible'
   const e = ease(abs), s = distance >= 0 ? 1 + e * (LEAVE - 1) : 1 - e * (1 - ENTER)
   Object.assign(el.style, { opacity: 1 - e, transform: `scale3d(${s},${s},1)` })
   return true
@@ -59,66 +84,114 @@ function paintSpace6(sceneEl, progress, skyU) {
 export default function App() {
   const stage = useRef(null)
   const heroScrollRef = useRef(0)
-  const [activeSections, setActiveSections] = useState({ 'about-and-education': false, projects: false, skills: false, achievements: false })
+  const [activeSections, setActiveSections] = useState({ home: true, 'about-and-education': false, projects: false, skills: false, achievements: false })
+  const [mounted3d, setMounted3d] = useState({ 'about-and-education': false, projects: false, skills: false, achievements: false })
 
   useEffect(() => {
     const children = [...stage.current.children]
     const bgEls = children.slice(0, BG_COUNT), canvas = children[BG_COUNT], space6El = children[BG_COUNT + 1], sectionEls = children.slice(BG_COUNT + 2)
-    const ctx = canvas.getContext('2d'), reducedQuery = matchMedia('(prefers-reduced-motion: reduce)')
-    let reducedMotion = reducedQuery.matches, raf = 0, prev = 0, snapTimer = 0, drawn = -1, cur = scrollY / innerHeight
-    const prevActive = { 'about-and-education': false, projects: false, skills: false, achievements: false }
+    const ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d')
+    const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)')
+    let reducedMotion = reducedQuery.matches, raf = 0, prev = 0, snapTimer = 0, warmTimer = 0, preloadTimer = 0, drawn = -1, cur = scrollY / innerHeight, disposed = false
+    const prevActive = { home: true, 'about-and-education': false, projects: false, skills: false, achievements: false }
+    const mounted = { 'about-and-education': false, projects: false, skills: false, achievements: false }
+
+    // Bounded-concurrency strided frame preloader prioritized around current scroll position
+    let inFlight = 0
+    const bridgeCursors = Array(BRIDGES).fill(0)
+    const pumpPreload = () => {
+      if (disposed) return
+      while (inFlight < PRELOAD_CONCURRENCY) {
+        const focus = clamp(Math.floor(cur), 0, BRIDGES - 1)
+        let pickedBi = -1, pickedIdx = -1
+        for (let off = 0; off < BRIDGES; off += 1) {
+          for (const bi of [focus + off, focus - off]) {
+            if (bi < 0 || bi >= BRIDGES) continue
+            while (bridgeCursors[bi] < FRAMES && bridges[bi][STRIDED_FRAMES[bridgeCursors[bi]]]) bridgeCursors[bi] += 1
+            if (bridgeCursors[bi] < FRAMES) { pickedBi = bi; pickedIdx = STRIDED_FRAMES[bridgeCursors[bi]++]; break }
+          }
+          if (pickedBi !== -1) break
+        }
+        if (pickedBi === -1) return
+        inFlight += 1
+        const done = () => { inFlight = Math.max(0, inFlight - 1); pumpPreload() }
+        const img = requestFrame(pickedBi, pickedIdx, done)
+        if (img.complete) { img.onload = null; img.onerror = null; inFlight -= 1 }
+      }
+    }
+
+    // Staggered background pre-warming of off-screen 3D sections one at a time after Hero renders
+    const warmNextSection = () => {
+      if (disposed) return
+      const nextKey = LAZY_3D_ORDER.find((k) => !mounted[k])
+      if (!nextKey) return
+      mounted[nextKey] = true
+      setMounted3d({ ...mounted })
+      warmTimer = setTimeout(warmNextSection, 200)
+    }
+    warmTimer = setTimeout(warmNextSection, 320)
+    preloadTimer = setTimeout(pumpPreload, 380)
 
     const paint = (rawP) => {
       const p = clamp(rawP, 0, sections.length - 1)
       heroScrollRef.current = clamp(p, 0, 1)
 
-      let changed = false
+      let activeChanged = false, mountChanged = false
       for (const [key, idx] of Object.entries(TRACKED_SECTIONS)) {
-        const next = Math.abs(p - idx) < (prevActive[key] ? ACTIVE_EXIT : ACTIVE_ENTER)
-        if (next !== prevActive[key]) { prevActive[key] = next; changed = true }
+        const dist = Math.abs(p - idx)
+        const next = dist < (prevActive[key] ? ACTIVE_EXIT : ACTIVE_ENTER)
+        if (next !== prevActive[key]) { prevActive[key] = next; activeChanged = true }
+        if (key !== 'home' && !mounted[key] && dist < MOUNT_NEAR_DIST) { mounted[key] = true; mountChanged = true }
       }
-      if (changed) setActiveSections({ ...prevActive })
+      if (activeChanged) setActiveSections({ ...prevActive })
+      if (mountChanged) setMounted3d({ ...mounted })
 
       const bi = Math.floor(p), frac = p - bi
       let showCanvas = false
       if (bi < BRIDGES && frac > 0) {
-        const idx = clamp(Math.round(frac * (FRAMES - 1)), 0, FRAMES - 1)
-        const img = loadBridge(bi)[idx], key = bi * FRAMES + idx
+        const targetIdx = clamp(Math.round(frac * (FRAMES - 1)), 0, FRAMES - 1)
+        const [img, chosenIdx] = findBestLoadedFrame(bi, targetIdx)
+        const key = bi * FRAMES + chosenIdx
         if (img.complete && img.naturalWidth && key !== drawn) { ctx.drawImage(img, 0, 0); drawn = key }
         showCanvas = drawn >= bi * FRAMES && drawn < (bi + 1) * FRAMES
       }
-      canvas.style.visibility = showCanvas ? 'visible' : 'hidden'
-      if (showCanvas) canvas.style.opacity = Math.min(1, frac / FADE, (1 - frac) / FADE)
+      if (showCanvas) {
+        canvas.style.visibility = 'visible'
+        canvas.style.opacity = Math.min(1, frac / FADE, (1 - frac) / FADE)
+      } else {
+        hideEl(canvas)
+      }
 
       const space6T = clamp(p - SPACE6_START, 0, 1)
       const space6Progress = reducedMotion ? (space6T >= REDUCED_MOTION_SNAP ? 1 : 0) : space6T
       const space6SkyU = stageProgress(space6Progress, 0, SPACE6_SKY_END)
-      space6El.style.visibility = space6T > 0 ? 'visible' : 'hidden'
-      if (space6T > 0) paintSpace6(space6El, space6Progress, space6SkyU)
+      if (space6T > 0) {
+        space6El.style.visibility = 'visible'
+        paintSpace6(space6El, space6Progress, space6SkyU)
+      } else {
+        hideEl(space6El)
+      }
 
       bgEls.forEach((bg, j) => {
         const d = p - j
         if (j === SPACE6_START && d >= 0) {
-          const under = space6SkyU < 1
-          bg.style.visibility = under ? 'visible' : 'hidden'
-          if (under) Object.assign(bg.style, { opacity: 1, transform: 'none' })
+          if (space6SkyU < 1) Object.assign(bg.style, { visibility: 'visible', opacity: 1, transform: 'none' })
+          else hideEl(bg)
         } else if (!(d >= 0 ? j < BRIDGES : j > 0 && j - 1 < BRIDGES)) {
           applyDepthZoom(bg, d)
+        } else if (Math.abs(d) < 1 && (!showCanvas || (d >= 0 ? d < 0.5 : d >= -0.5))) {
+          Object.assign(bg.style, { visibility: 'visible', opacity: showCanvas ? 1 : 1 - ease(Math.abs(d)), transform: 'none' })
         } else {
-          const vis = Math.abs(d) < 1 && (!showCanvas || (d >= 0 ? d < 0.5 : d >= -0.5))
-          bg.style.visibility = vis ? 'visible' : 'hidden'
-          if (vis) Object.assign(bg.style, { opacity: showCanvas ? 1 : 1 - ease(Math.abs(d)), transform: 'none' })
+          hideEl(bg)
         }
       })
 
       sectionEls.forEach((el, i) => {
         const d = p - i
         if (i === SPACE6_START && d >= 0) {
-          const vis = space6SkyU < 1
-          el.style.visibility = vis ? 'visible' : 'hidden'
-          if (!vis) { el.style.pointerEvents = 'none'; return }
+          if (space6SkyU >= 1) { hideEl(el); el.style.pointerEvents = 'none'; return }
           Object.assign(el.style, {
-            opacity: 1,
+            visibility: 'visible', opacity: 1,
             transform: `translate3d(${space6SkyU > 0 ? (-space6SkyU * 100).toFixed(3) : '0.000'}%, 0, 0)`,
             pointerEvents: space6SkyU < 0.5 ? 'auto' : 'none',
           })
@@ -153,7 +226,9 @@ export default function App() {
     addEventListener('resize', sync)
     reducedQuery.addEventListener('change', onMotion)
     return () => {
-      clearTimeout(snapTimer); cancelAnimationFrame(raf)
+      disposed = true
+      clearTimeout(snapTimer); clearTimeout(warmTimer); clearTimeout(preloadTimer)
+      cancelAnimationFrame(raf)
       removeEventListener('scroll', sync); removeEventListener('resize', sync)
       reducedQuery.removeEventListener('change', onMotion)
     }
@@ -181,7 +256,11 @@ export default function App() {
         </div>
         {sections.map((s, i) => (
           <section key={s.id} style={{ zIndex: sections.length - i + 3 }}>
-            {i === 0 ? <ChromeHeroText title={s.title} scrollProgressRef={heroScrollRef} /> : <MarkdownSection id={s.id} title={s.title} markdown={s.raw} active={activeSections[s.id] ?? true} />}
+            {i === 0 ? (
+              <ChromeHeroText title={s.title} scrollProgressRef={heroScrollRef} active={activeSections.home} />
+            ) : (
+              <MarkdownSection id={s.id} title={s.title} markdown={s.raw} active={activeSections[s.id] ?? true} mount3d={mounted3d[s.id] ?? true} />
+            )}
           </section>
         ))}
       </main>

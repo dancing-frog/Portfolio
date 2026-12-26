@@ -27,7 +27,7 @@ const StudioChromeEnvironment = memo(function StudioChromeEnvironment({
   boundary = false,
   fallback = null,
   resolution = 512,
-  frames = 4,
+  frames = 1,
   lightZ = DEFAULT_LIGHT_Z,
   children,
 }) {

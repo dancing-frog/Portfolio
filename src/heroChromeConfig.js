@@ -213,17 +213,34 @@ export function computeTargetTilt(
   pointer,
   maxRotY = PARALLAX_CONFIG.maxRotationY,
   idleAmpY = PARALLAX_CONFIG.idleRotYAmplitude,
+  out = [0, 0, 0],
 ) {
   const idleY = Math.sin(elapsed * PARALLAX_CONFIG.idleRotYSpeed) * idleAmpY
   const idleX = Math.cos(elapsed * PARALLAX_CONFIG.idleRotXSpeed) * PARALLAX_CONFIG.idleRotXAmplitude
-  return [
-    THREE.MathUtils.clamp(-pointer.y * PARALLAX_CONFIG.maxRotationX + idleX, -PARALLAX_CONFIG.maxRotationX, PARALLAX_CONFIG.maxRotationX),
-    THREE.MathUtils.clamp(pointer.x * maxRotY + idleY, -maxRotY, maxRotY),
-    0,
-  ]
+  out[0] = THREE.MathUtils.clamp(-pointer.y * PARALLAX_CONFIG.maxRotationX + idleX, -PARALLAX_CONFIG.maxRotationX, PARALLAX_CONFIG.maxRotationX)
+  out[1] = THREE.MathUtils.clamp(pointer.x * maxRotY + idleY, -maxRotY, maxRotY)
+  out[2] = 0
+  return out
 }
 
 let cachedFontDataPromise = null
+let cachedParsedFont = null
+let cachedParsedFontSource = null
+const cachedGlyphGeoms = new Map()
+const cachedWordBundles = new Map()
+let cachedHeroBundle = null
+
+function getFontInstance(fontData) {
+  if (cachedParsedFontSource !== fontData) {
+    cachedParsedFontSource = fontData
+    cachedParsedFont = new FontLoader().parse(fontData)
+    cachedGlyphGeoms.clear()
+    cachedWordBundles.clear()
+    cachedHeroBundle = null
+  }
+  return cachedParsedFont
+}
+
 export function loadSterionFontData(fontUrl) {
   return (cachedFontDataPromise ??= fetch(fontUrl)
     .then((res) => { if (!res.ok) throw new Error(`Failed to fetch Sterion font (${res.status})`); return res.arrayBuffer() })
@@ -233,15 +250,118 @@ export function loadSterionFontData(fontUrl) {
 
 export function parseSterionFont(arrayBuffer) {
   const fontData = new TTFLoader().parse(arrayBuffer)
-  const font = new FontLoader().parse(fontData)
+  const font = getFontInstance(fontData)
   for (const ch of HERO_REQUIRED_GLYPHS) {
     if (!fontData.glyphs[ch]) throw new Error(`Sterion font is missing required glyph: ${JSON.stringify(ch)}`)
   }
   return { fontData, font }
 }
 
+function fastIndexGeometry(geom) {
+  const pos = geom.attributes.position, norm = geom.attributes.normal, count = pos.count
+  const pArr = pos.array, nArr = norm.array, map = new Map()
+  const idx = new Uint32Array(count), outP = new Float32Array(count * 3), outN = new Float32Array(count * 3)
+  let uniq = 0
+  for (let i = 0; i < count; i += 1) {
+    const i3 = i * 3
+    const kx = Math.round(pArr[i3] * 1e4), ky = Math.round(pArr[i3 + 1] * 1e4), kz = Math.round(pArr[i3 + 2] * 1e4)
+    const nx = Math.round(nArr[i3] * 1e3) + 1024, ny = Math.round(nArr[i3 + 1] * 1e3) + 1024, nz = Math.round(nArr[i3 + 2] * 1e3) + 1024
+    const key = (((kx * 73856093) ^ (ky * 19349663) ^ (kz * 83492791)) | 0) * 4294967296 + (((nx << 22) ^ (ny << 11) ^ nz) >>> 0)
+    let u = map.get(key)
+    if (u !== undefined) {
+      const u3 = u * 3
+      if (Math.abs(outP[u3] - pArr[i3]) > 1e-4 || Math.abs(outP[u3 + 1] - pArr[i3 + 1]) > 1e-4 || Math.abs(outP[u3 + 2] - pArr[i3 + 2]) > 1e-4 ||
+        Math.abs(outN[u3] - nArr[i3]) > 2e-3 || Math.abs(outN[u3 + 1] - nArr[i3 + 1]) > 2e-3 || Math.abs(outN[u3 + 2] - nArr[i3 + 2]) > 2e-3) u = undefined
+    }
+    if (u === undefined) {
+      u = uniq++; const u3 = u * 3
+      outP[u3] = pArr[i3]; outP[u3 + 1] = pArr[i3 + 1]; outP[u3 + 2] = pArr[i3 + 2]
+      outN[u3] = nArr[i3]; outN[u3 + 1] = nArr[i3 + 1]; outN[u3 + 2] = nArr[i3 + 2]
+      map.set(key, u)
+    }
+    idx[i] = u
+  }
+  const out = new THREE.BufferGeometry()
+  out.setAttribute('position', new THREE.BufferAttribute(outP.slice(0, uniq * 3), 3))
+  out.setAttribute('normal', new THREE.BufferAttribute(outN.slice(0, uniq * 3), 3))
+  out.setIndex(new THREE.BufferAttribute(uniq < 65536 ? new Uint16Array(idx) : idx, 1))
+  return out
+}
+
+export function smoothBevelNormals(geometry, creaseAngle = BEVEL_CREASE_ANGLE) {
+  const creased = toCreasedNormals(geometry, creaseAngle)
+  const indexed = fastIndexGeometry(creased)
+  creased.dispose()
+  indexed.computeBoundingBox()
+  indexed.computeBoundingSphere()
+  indexed.userData.creasedNormalsApplied = true
+  return indexed
+}
+
+function getCachedGlyphGeometry(font, ch) {
+  let g = cachedGlyphGeoms.get(ch)
+  if (g !== undefined) return g
+  const shapes = font.generateShapes(ch, STERION_TEXT_OPTIONS.size)
+  if (!shapes.length) { cachedGlyphGeoms.set(ch, null); return null }
+  const raw = new THREE.ExtrudeGeometry(shapes, { ...STERION_TEXT_OPTIONS, depth: STERION_TEXT_OPTIONS.height })
+  g = smoothBevelNormals(raw)
+  raw.dispose()
+  cachedGlyphGeoms.set(ch, g)
+  return g
+}
+
+function assembleCachedWordGeometry(fontData, text) {
+  const font = getFontInstance(fontData), scale = STERION_TEXT_OPTIONS.size / fontData.resolution
+  const parts = []
+  let x = 0, vTotal = 0, iTotal = 0
+  for (const ch of text) {
+    const g = getCachedGlyphGeometry(font, ch)
+    if (g) { parts.push([g, x]); vTotal += g.attributes.position.count; iTotal += g.index.count }
+    const gl = fontData.glyphs[ch] || fontData.glyphs['?']
+    if (gl) x += gl.ha * scale + STERION_TEXT_OPTIONS.letterSpacing
+  }
+  const pos = new Float32Array(vTotal * 3), norm = new Float32Array(vTotal * 3)
+  const idx = vTotal < 65536 ? new Uint16Array(iTotal) : new Uint32Array(iTotal)
+  let vOff = 0, iOff = 0
+  for (const [g, ox] of parts) {
+    const gp = g.attributes.position.array, gn = g.attributes.normal.array, gi = g.index.array, vc = g.attributes.position.count
+    for (let i = 0; i < vc * 3; i += 3) { pos[vOff * 3 + i] = gp[i] + ox; pos[vOff * 3 + i + 1] = gp[i + 1]; pos[vOff * 3 + i + 2] = gp[i + 2] }
+    norm.set(gn, vOff * 3)
+    for (let i = 0; i < gi.length; i += 1) idx[iOff + i] = gi[i] + vOff
+    vOff += vc; iOff += gi.length
+  }
+  const out = new THREE.BufferGeometry()
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  out.setAttribute('normal', new THREE.BufferAttribute(norm, 3))
+  out.setIndex(new THREE.BufferAttribute(idx, 1))
+  out.computeBoundingBox()
+  out.computeBoundingSphere()
+  out.userData.creasedNormalsApplied = true
+  return out
+}
+
+export function getSterionWordBundle(fontData, text, options = STERION_TEXT_OPTIONS) {
+  if (options === STERION_TEXT_OPTIONS) {
+    getFontInstance(fontData)
+    const hit = cachedWordBundles.get(text)
+    if (hit) return hit
+  }
+  const geometry = options === STERION_TEXT_OPTIONS
+    ? assembleCachedWordGeometry(fontData, text)
+    : (() => { const raw = new TextGeometry(text, { ...options, font: getFontInstance(fontData) }); const g = smoothBevelNormals(raw); raw.dispose(); return g })()
+  const bb = geometry.boundingBox
+  const layout = {
+    width: bb.max.x - bb.min.x, height: bb.max.y - bb.min.y,
+    offsetX: -(bb.min.x + bb.max.x) / 2, offsetY: -(bb.min.y + bb.max.y) / 2, offsetZ: -(bb.min.z + bb.max.z) / 2,
+  }
+  const bundle = { geometry, layout }
+  if (options === STERION_TEXT_OPTIONS) cachedWordBundles.set(text, bundle)
+  return bundle
+}
+
 export function computeSingleLineLayout(fontData, text, options = STERION_TEXT_OPTIONS) {
-  const geom = new TextGeometry(text, { ...options, font: new FontLoader().parse(fontData) })
+  if (options === STERION_TEXT_OPTIONS) return getSterionWordBundle(fontData, text, options).layout
+  const geom = new TextGeometry(text, { ...options, font: getFontInstance(fontData) })
   geom.computeBoundingBox()
   const bb = geom.boundingBox
   const layout = {
@@ -252,25 +372,9 @@ export function computeSingleLineLayout(fontData, text, options = STERION_TEXT_O
   return layout
 }
 
-export function smoothBevelNormals(geometry, creaseAngle = BEVEL_CREASE_ANGLE) {
-  const smoothed = toCreasedNormals(geometry, creaseAngle)
-  smoothed.computeBoundingBox()
-  smoothed.computeBoundingSphere()
-  smoothed.userData.creasedNormalsApplied = true
-  return smoothed
-}
-
-export function applyMeshCreasedNormals(meshes, invalidate) {
-  for (const mesh of meshes) {
-    const prev = mesh?.geometry
-    if (prev && !prev.userData?.creasedNormalsApplied) { mesh.geometry = smoothBevelNormals(prev); prev.dispose() }
-  }
-  invalidate()
-}
-
-export function stepBakeFrame(bakeState, onBaked, invalidate, maxFrames = 4) {
+export function stepBakeFrame(bakeState, onBaked, invalidate, maxFrames = 2) {
   if (bakeState.done) return
-  if (++bakeState.frames > maxFrames) { bakeState.done = true; onBaked?.() }
+  if (++bakeState.frames >= maxFrames) { bakeState.done = true; onBaked?.() }
   else invalidate()
 }
 
@@ -298,32 +402,47 @@ export function createChromeBorderGeometry(width, height, radius = 14) {
   return smoothed
 }
 
-export function computeLockupLayout(fontData, options = STERION_TEXT_OPTIONS) {
-  const geomOpts = { ...options, font: new FontLoader().parse(fontData) }
-  const g1 = new TextGeometry(HERO_LINE_1, geomOpts)
-  const gc = new TextGeometry(HERO_COMMA, geomOpts)
-  const g2 = new TextGeometry(HERO_LINE_2, geomOpts)
-  g1.computeBoundingBox(); gc.computeBoundingBox(); g2.computeBoundingBox()
-  const bb1 = g1.boundingBox, bbc = gc.boundingBox, bb2 = g2.boundingBox
-  const line1OffsetX = -(bb1.min.x + bb1.max.x) / 2
-  const line2OffsetX = -(bb2.min.x + bb2.max.x) / 2
+function measureLockupBoxes(bb1, bbc, bb2, fontData, options) {
+  const line1OffsetX = -(bb1.min.x + bb1.max.x) / 2, line2OffsetX = -(bb2.min.x + bb2.max.x) / 2
   const scale = options.size / fontData.resolution
   let line1Advance = 0
   for (const ch of HERO_LINE_1) if (fontData.glyphs[ch]) line1Advance += fontData.glyphs[ch].ha * scale + options.letterSpacing
   const commaOffsetX = line1OffsetX + line1Advance
-  const capHeight = bb1.max.y - bb1.min.y, capMidY = (bb1.min.y + bb1.max.y) / 2
-  const lineStep = capHeight + LOCKUP_VERTICAL_GAP
+  const capHeight = bb1.max.y - bb1.min.y, capMidY = (bb1.min.y + bb1.max.y) / 2, lineStep = capHeight + LOCKUP_VERTICAL_GAP
   const line1BaselineY = lineStep / 2 - capMidY, line2BaselineY = -lineStep / 2 - capMidY
   const maxHalfX = Math.max(
     Math.abs(bb1.min.x + line1OffsetX), Math.abs(bb1.max.x + line1OffsetX),
     Math.abs(bbc.max.x + commaOffsetX), Math.abs(bb2.min.x + line2OffsetX), Math.abs(bb2.max.x + line2OffsetX),
   )
-  const result = {
+  return {
     line1OffsetX, commaOffsetX, line2OffsetX, line1BaselineY, line2BaselineY,
     offsetZ: -(bb1.min.z + bb1.max.z) / 2,
     line1Width: bb1.max.x - bb1.min.x, line2Width: bb2.max.x - bb2.min.x, commaWidth: bbc.max.x - bbc.min.x,
     lockupWidth: maxHalfX * 2, lockupHeight: bb1.max.y + line1BaselineY - (bb2.min.y + line2BaselineY), line1Advance,
   }
+}
+
+export function getHeroLockupBundle(fontData) {
+  getFontInstance(fontData)
+  if (cachedHeroBundle) return cachedHeroBundle
+  const b1 = getSterionWordBundle(fontData, HERO_LINE_1)
+  const bc = getSterionWordBundle(fontData, HERO_COMMA)
+  const b2 = getSterionWordBundle(fontData, HERO_LINE_2)
+  cachedHeroBundle = {
+    line1Geometry: b1.geometry,
+    commaGeometry: bc.geometry,
+    line2Geometry: b2.geometry,
+    layout: measureLockupBoxes(b1.geometry.boundingBox, bc.geometry.boundingBox, b2.geometry.boundingBox, fontData, STERION_TEXT_OPTIONS),
+  }
+  return cachedHeroBundle
+}
+
+export function computeLockupLayout(fontData, options = STERION_TEXT_OPTIONS) {
+  if (options === STERION_TEXT_OPTIONS) return getHeroLockupBundle(fontData).layout
+  const geomOpts = { ...options, font: getFontInstance(fontData) }
+  const g1 = new TextGeometry(HERO_LINE_1, geomOpts), gc = new TextGeometry(HERO_COMMA, geomOpts), g2 = new TextGeometry(HERO_LINE_2, geomOpts)
+  g1.computeBoundingBox(); gc.computeBoundingBox(); g2.computeBoundingBox()
+  const result = measureLockupBoxes(g1.boundingBox, gc.boundingBox, g2.boundingBox, fontData, options)
   g1.dispose(); gc.dispose(); g2.dispose()
   return result
 }

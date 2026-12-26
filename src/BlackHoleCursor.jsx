@@ -45,6 +45,7 @@ const supportsSvgLens = () =>
 
 const matchesFinePointer = () => typeof window !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches
 const isValidSnapRect = (r) => r.width > 0 && r.height > 0 && r.width <= 320 && r.height <= 96
+const isFastSkipped = (el) => Boolean(el.closest?.('.sr-only') || el.closest?.('section')?.style.visibility === 'hidden')
 const isVisibleComputed = (el) => { const cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.pointerEvents !== 'none' && cs.opacity !== '0' }
 const setOpticalVisible = (el, show) => { if (el) Object.assign(el.style, { visibility: show ? 'visible' : 'hidden', opacity: show ? '1' : '0' }) }
 
@@ -58,6 +59,7 @@ function pulseEnvelope(elapsedMs) {
 function findNearestSnapTarget(px, py, currentEl) {
   let bestEl = null, bestDist = Infinity
   for (const el of document.querySelectorAll(INTERACTIVE_SELECTOR)) {
+    if (isFastSkipped(el)) continue
     const r = el.getBoundingClientRect()
     if (!isValidSnapRect(r)) continue
     const dist = Math.hypot(Math.max(r.left - px, 0, px - r.right), Math.max(r.top - py, 0, py - r.bottom))
@@ -68,7 +70,7 @@ function findNearestSnapTarget(px, py, currentEl) {
 
 function isInsideNoLensZone(px, py) {
   for (const el of document.querySelectorAll('[data-cursor="no-lens"]')) {
-    if (el.dataset?.cursor !== 'no-lens') continue
+    if (el.dataset?.cursor !== 'no-lens' || isFastSkipped(el)) continue
     const r = el.getBoundingClientRect()
     if (r.width > 0 && r.height > 0 && px >= r.left && px <= r.right && py >= r.top && py <= r.bottom && isVisibleComputed(el)) return true
   }
@@ -110,8 +112,14 @@ export default function BlackHoleCursor() {
     const pulseOrigin = { ...DEFAULT_BOX }
     const c = {
       ...DEFAULT_BOX, rawX: -FIELD_SIZE, rawY: -FIELD_SIZE, downX: -FIELD_SIZE, downY: -FIELD_SIZE,
-      raf: 0, prevTime: 0, initialized: false, visible: false, hoverEl: null, noLens: false,
+      raf: 0, prevTime: 0, initialized: false, visible: false, hitDirty: false, hoverEl: null, noLens: false,
       snapT: 0, stretch: 0, angle: 0, pulseStart: -Infinity, pulseSnapped: false, lastScale: -1,
+    }
+
+    const syncHits = () => {
+      c.hitDirty = false
+      c.hoverEl = findNearestSnapTarget(c.rawX, c.rawY, c.hoverEl)
+      c.noLens = isInsideNoLensZone(c.rawX, c.rawY)
     }
 
     const setVis = (next) => {
@@ -127,6 +135,7 @@ export default function BlackHoleCursor() {
     const applyFrame = (now) => {
       const dt = c.prevTime ? Math.min((now - c.prevTime) / 1000, 0.1) : 1 / 60
       c.prevTime = now
+      if (c.hitDirty) syncHits()
       const snap = getSnapGeometry(c.hoverEl), snapped = Boolean(snap)
       const tx = snap ? snap.x + (c.rawX - snap.x) * 0.08 : c.rawX, ty = snap ? snap.y + (c.rawY - snap.y) * 0.08 : c.rawY
       const tw = snap ? snap.w : REST_DIAMETER, th = snap ? snap.h : REST_DIAMETER, tr = snap ? snap.r : REST_RADIUS, tSnap = snapped ? 1 : 0
@@ -191,21 +200,21 @@ export default function BlackHoleCursor() {
     }
 
     const wake = () => { c.raf ||= requestAnimationFrame(applyFrame) }
-    const hide = () => { c.hoverEl = null; c.noLens = false; setVis(false) }
+    const markDirty = () => { if (c.visible) { c.hitDirty = true; wake() } }
+    const hide = () => { c.hoverEl = null; c.noLens = false; c.hitDirty = false; setVis(false) }
     const move = (x, y) => {
-      c.rawX = x; c.rawY = y
+      c.rawX = x; c.rawY = y; c.hitDirty = true
       if (!c.initialized) { c.initialized = true; c.x = x; c.y = y }
-      c.hoverEl = findNearestSnapTarget(x, y, c.hoverEl); c.noLens = isInsideNoLensZone(x, y)
       setVis(true); wake()
     }
 
     const bindings = [
       [window, 'pointermove', (e) => (e.pointerType === 'touch' ? setVis(false) : move(e.clientX, e.clientY)), { passive: true }],
-      [window, 'pointerover', () => { if (c.visible) { c.hoverEl = findNearestSnapTarget(c.rawX, c.rawY, c.hoverEl); c.noLens = isInsideNoLensZone(c.rawX, c.rawY); wake() } }, { passive: true }],
-      [window, 'pointerout', () => { if (c.visible) { c.hoverEl = findNearestSnapTarget(c.rawX, c.rawY, c.hoverEl); c.noLens = isInsideNoLensZone(c.rawX, c.rawY); wake() } }, { passive: true }],
+      [window, 'pointerover', markDirty, { passive: true }],
+      [window, 'pointerout', markDirty, { passive: true }],
       [window, 'pointerdown', (e) => {
         if (e.pointerType === 'touch') { setVis(false); return }
-        c.downX = e.clientX; c.downY = e.clientY; move(e.clientX, e.clientY)
+        c.downX = e.clientX; c.downY = e.clientY; move(e.clientX, e.clientY); syncHits()
         if (!reducedMotion) {
           const snap = getSnapGeometry(c.hoverEl)
           c.pulseStart = performance.now(); c.pulseSnapped = Boolean(snap)
@@ -216,7 +225,7 @@ export default function BlackHoleCursor() {
         const t = c.hoverEl
         if (e.button === 0 && t?.isConnected && !(e.target instanceof Node && t.contains(e.target)) && Math.hypot(e.clientX - c.downX, e.clientY - c.downY) <= 6) t.click()
       }],
-      [window, 'scroll', () => { if (c.visible) { c.hoverEl = findNearestSnapTarget(c.rawX, c.rawY, c.hoverEl); c.noLens = isInsideNoLensZone(c.rawX, c.rawY); wake() } }, { passive: true }],
+      [window, 'scroll', markDirty, { passive: true }],
       [window, 'blur', hide],
       [root, 'mouseleave', hide],
       [root, 'mouseenter', (e) => move(e.clientX, e.clientY)],
