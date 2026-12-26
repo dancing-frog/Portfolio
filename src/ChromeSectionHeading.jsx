@@ -1,167 +1,49 @@
-import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import * as THREE from 'three'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Text3D } from '@react-three/drei'
 import CustomShaderMaterial from 'three-custom-shader-material'
 import { easing } from 'maath'
 import StudioChromeEnvironment from './StudioChromeEnvironment.jsx'
 import {
-  CANVAS_RESIZE_CONFIG,
-  CHROME_MATERIAL_PARAMS,
-  CHROME_SHADER_CACHE_KEY,
-  CHROME_SWEEP_FRAGMENT_SHADER,
-  CHROME_SWEEP_PATCH_MAP,
-  CHROME_SWEEP_VERTEX_SHADER,
-  HERO_SWEEP_REFERENCE_WIDTH,
-  PARALLAX_CONFIG,
-  STERION_TEXT_OPTIONS,
-  computeSingleLineLayout,
-  createChromeSweepUniforms,
-  loadSterionFontData,
-  smoothBevelNormals,
-  supportsWebGL,
-  syncChromeUniforms,
+  CANVAS_RESIZE_CONFIG, CHROME_CSM_PROPS, CHROME_GL_CONFIG, HERO_SWEEP_REFERENCE_WIDTH, PARALLAX_CONFIG,
+  STERION_TEXT_OPTIONS, applyMeshCreasedNormals, bindContextLost, bindNormalizedPointer, computeSingleLineLayout,
+  computeTargetTilt, createChromeSweepUniforms, getReducedMotion, loadSterionFontData,
+  resetPointer, stepBakeFrame, subscribeReducedMotion, supportsWebGL, syncChromeUniforms,
 } from './heroChromeConfig.js'
 
 const STERION_FONT_URL = `${import.meta.env.BASE_URL}fonts/Sterion.ttf`
-const MAX_FRAME_DELTA = 0.05
-const ENV_BAKE_FRAMES = 4
-const HEADING_ENV_RESOLUTION = 256
-const HEADING_CAMERA_Z = 24
-const HEADING_CAMERA_FOV = 16.5
-const HEADING_WIDTH_FIT = 0.9
-const HEADING_HEIGHT_FIT = 0.72
-
-class HeadingCanvasBoundary extends Component {
-  constructor(props) {
-    super(props)
-    this.state = { hasError: false }
-  }
-
-  static getDerivedStateFromError() {
-    return { hasError: true }
-  }
-
-  render() {
-    if (this.state.hasError) return this.props.fallback
-    return this.props.children
-  }
-}
-
-function HeadingFallback({ title }) {
-  return (
-    <span className="chrome-heading-fallback" aria-hidden="true">
-      {title}
-    </span>
-  )
-}
 
 function SterionChromeWord({ title, fontData, layout, pointerRef, reducedMotion, active, onBaked }) {
-  const groupRef = useRef(null)
-  const meshRef = useRef(null)
-  const matRef = useRef(null)
-  const bakeFramesRef = useRef(0)
-  const bakedRef = useRef(false)
+  const groupRef = useRef(null), meshRef = useRef(null), matRef = useRef(null), bakeRef = useRef({ frames: 0, done: false })
+  const viewport = useThree((s) => s.viewport), invalidate = useThree((s) => s.invalidate)
+  const [initialUniforms] = useState(createChromeSweepUniforms)
+  const wordScale = Math.min((viewport.width * 0.9) / Math.max(layout.width + 0.5, 1), (viewport.height * 0.72) / Math.max(layout.height + 0.3, 1))
+  const sweepScale = wordScale * (layout.width / HERO_SWEEP_REFERENCE_WIDTH)
 
-  const viewport = useThree((state) => state.viewport)
-  const invalidate = useThree((state) => state.invalidate)
-  const [initialUniforms] = useState(() => createChromeSweepUniforms())
-
-  const wordScale = Math.min(
-    (viewport.width * HEADING_WIDTH_FIT) / Math.max(layout.width + 0.5, 1),
-    (viewport.height * HEADING_HEIGHT_FIT) / Math.max(layout.height + 0.3, 1),
-  )
-  // Normalize sweep coordinate span so the rainbow & dark streaks travel identically to the Hero lockup
-  const normalizedSweepScale = wordScale * (layout.width / HERO_SWEEP_REFERENCE_WIDTH)
-
-  useLayoutEffect(() => {
-    const prev = meshRef.current?.geometry
-    if (prev && !prev.userData?.creasedNormalsApplied) {
-      meshRef.current.geometry = smoothBevelNormals(prev)
-      prev.dispose()
-    }
-    invalidate()
-  }, [fontData, title, invalidate])
+  useLayoutEffect(() => applyMeshCreasedNormals([meshRef.current], invalidate), [fontData, title, invalidate])
 
   useEffect(() => {
-    const matRefs = [matRef]
-    if (reducedMotion) {
-      syncChromeUniforms(matRefs, { time: 0, lockupScale: normalizedSweepScale, sweepEnabled: 0 })
-      if (groupRef.current) groupRef.current.rotation.set(0, 0, 0)
-    } else {
-      syncChromeUniforms(matRefs, { lockupScale: normalizedSweepScale, sweepEnabled: 1 })
-    }
+    if (reducedMotion) { syncChromeUniforms([matRef], { time: 0, lockupScale: sweepScale, sweepEnabled: 0 }); groupRef.current?.rotation.set(0, 0, 0) }
+    else syncChromeUniforms([matRef], { lockupScale: sweepScale, sweepEnabled: 1 })
     invalidate()
-  }, [normalizedSweepScale, reducedMotion, active, invalidate])
+  }, [sweepScale, reducedMotion, active, invalidate])
 
   useFrame((_, rawDelta) => {
-    const delta = Math.min(rawDelta, MAX_FRAME_DELTA)
-    const matRefs = [matRef]
-
-    if (!bakedRef.current) {
-      bakeFramesRef.current += 1
-      if (bakeFramesRef.current > ENV_BAKE_FRAMES) {
-        bakedRef.current = true
-        onBaked?.()
-      } else {
-        invalidate()
-      }
-    }
-
-    if (reducedMotion) {
-      syncChromeUniforms(matRefs, { time: 0, lockupScale: normalizedSweepScale, sweepEnabled: 0 })
-      return
-    }
-
-    if (!active) {
-      syncChromeUniforms(matRefs, { lockupScale: normalizedSweepScale })
-      return
-    }
-
+    stepBakeFrame(bakeRef.current, onBaked, invalidate)
+    if (reducedMotion) { syncChromeUniforms([matRef], { time: 0, lockupScale: sweepScale, sweepEnabled: 0 }); return }
+    if (!active) { syncChromeUniforms([matRef], { lockupScale: sweepScale }); return }
     const elapsed = performance.now() * 0.001
-    syncChromeUniforms(matRefs, { time: elapsed, lockupScale: normalizedSweepScale, sweepEnabled: 1 })
-
+    syncChromeUniforms([matRef], { time: elapsed, lockupScale: sweepScale, sweepEnabled: 1 })
     if (groupRef.current) {
-      const idleRotY = Math.sin(elapsed * PARALLAX_CONFIG.idleRotYSpeed) * PARALLAX_CONFIG.headingIdleRotYAmplitude
-      const idleRotX = Math.cos(elapsed * PARALLAX_CONFIG.idleRotXSpeed) * PARALLAX_CONFIG.idleRotXAmplitude
-      const targetRotY = THREE.MathUtils.clamp(
-        pointerRef.current.x * PARALLAX_CONFIG.headingMaxRotationY + idleRotY,
-        -PARALLAX_CONFIG.headingMaxRotationY,
-        PARALLAX_CONFIG.headingMaxRotationY,
-      )
-      const targetRotX = THREE.MathUtils.clamp(
-        -pointerRef.current.y * PARALLAX_CONFIG.maxRotationX + idleRotX,
-        -PARALLAX_CONFIG.maxRotationX,
-        PARALLAX_CONFIG.maxRotationX,
-      )
-      easing.dampE(
-        groupRef.current.rotation,
-        [targetRotX, targetRotY, 0],
-        PARALLAX_CONFIG.rotationSmoothTime,
-        delta,
-      )
+      const target = computeTargetTilt(elapsed, pointerRef.current, PARALLAX_CONFIG.headingMaxRotationY, PARALLAX_CONFIG.headingIdleRotYAmplitude)
+      easing.dampE(groupRef.current.rotation, target, PARALLAX_CONFIG.rotationSmoothTime, Math.min(rawDelta, 0.05))
     }
   })
 
   return (
     <group ref={groupRef} scale={wordScale}>
-      <Text3D
-        ref={meshRef}
-        font={fontData}
-        position={[layout.offsetX, layout.offsetY, layout.offsetZ]}
-        {...STERION_TEXT_OPTIONS}
-      >
-        {title}
-        <CustomShaderMaterial
-          ref={matRef}
-          baseMaterial={THREE.MeshPhysicalMaterial}
-          vertexShader={CHROME_SWEEP_VERTEX_SHADER}
-          fragmentShader={CHROME_SWEEP_FRAGMENT_SHADER}
-          patchMap={CHROME_SWEEP_PATCH_MAP}
-          uniforms={initialUniforms}
-          cacheKey={CHROME_SHADER_CACHE_KEY}
-          {...CHROME_MATERIAL_PARAMS}
-        />
+      <Text3D ref={meshRef} font={fontData} position={[layout.offsetX, layout.offsetY, layout.offsetZ]} {...STERION_TEXT_OPTIONS}>
+        {title}<CustomShaderMaterial ref={matRef} uniforms={initialUniforms} {...CHROME_CSM_PROPS} />
       </Text3D>
     </group>
   )
@@ -172,120 +54,44 @@ export default function ChromeSectionHeading({ title, active = true }) {
   const [fontBundle, setFontBundle] = useState(null)
   const [fontFailed, setFontFailed] = useState(false)
   const [envBaked, setEnvBaked] = useState(false)
-  const [reducedMotion, setReducedMotion] = useState(() =>
-    typeof window !== 'undefined' && typeof matchMedia === 'function'
-      ? matchMedia('(prefers-reduced-motion: reduce)').matches
-      : false,
-  )
+  const [reducedMotion, setReducedMotion] = useState(getReducedMotion)
   const pointerRef = useRef({ x: 0, y: 0 })
   const handleEnvBaked = useCallback(() => setEnvBaked(true), [])
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof matchMedia !== 'function') return undefined
-    const query = matchMedia('(prefers-reduced-motion: reduce)')
-    const onMotionChange = (e) => setReducedMotion(e.matches)
-    query.addEventListener('change', onMotionChange)
-    return () => query.removeEventListener('change', onMotionChange)
-  }, [])
-
+  useEffect(() => subscribeReducedMotion(setReducedMotion), [])
   useEffect(() => {
     if (!webglReady) return undefined
-    let mounted = true
+    let live = true
     loadSterionFontData(STERION_FONT_URL)
-      .then((fontData) => {
-        if (!mounted) return
-        setFontBundle({ fontData, layout: computeSingleLineLayout(fontData, title) })
-      })
-      .catch(() => {
-        if (mounted) setFontFailed(true)
-      })
-    return () => {
-      mounted = false
-    }
+      .then((fontData) => { if (live) setFontBundle({ fontData, layout: computeSingleLineLayout(fontData, title) }) })
+      .catch(() => { if (live) setFontFailed(true) })
+    return () => { live = false }
   }, [webglReady, title])
+  useEffect(() => (webglReady && !reducedMotion && active ? bindNormalizedPointer(pointerRef) : resetPointer(pointerRef)), [webglReady, reducedMotion, active])
 
-  useEffect(() => {
-    if (!webglReady || reducedMotion || !active) {
-      pointerRef.current.x = 0
-      pointerRef.current.y = 0
-      return undefined
-    }
-    const onPointerMove = (e) => {
-      if (e.pointerType === 'touch') return
-      const w = window.innerWidth || 1
-      const h = window.innerHeight || 1
-      pointerRef.current.x = (e.clientX / w) * 2 - 1
-      pointerRef.current.y = -(e.clientY / h) * 2 + 1
-    }
-    const onPointerReset = () => {
-      pointerRef.current.x = 0
-      pointerRef.current.y = 0
-    }
-    const root = document.documentElement
-    window.addEventListener('pointermove', onPointerMove, { passive: true })
-    window.addEventListener('blur', onPointerReset)
-    root.addEventListener('mouseleave', onPointerReset)
-    return () => {
-      window.removeEventListener('pointermove', onPointerMove)
-      window.removeEventListener('blur', onPointerReset)
-      root.removeEventListener('mouseleave', onPointerReset)
-    }
-  }, [webglReady, reducedMotion, active])
-
-  const showCanvas = webglReady && !fontFailed && Boolean(fontBundle)
-  const showFallback = !webglReady || fontFailed
-  const frameloopMode = (!active || reducedMotion) && envBaked ? 'demand' : 'always'
-
+  const fallback = <span className="chrome-heading-fallback" aria-hidden="true">{title}</span>
   return (
     <div className="chrome-heading">
       <div className="sr-only"><h2>{title}</h2></div>
-      {showCanvas ? (
+      {webglReady && !fontFailed && fontBundle ? (
         <div className="chrome-heading-canvas" aria-hidden="true">
-          <HeadingCanvasBoundary fallback={<HeadingFallback title={title} />}>
+          <StudioChromeEnvironment boundary fallback={fallback}>
             <Canvas
               dpr={[1, 2]}
-              frameloop={frameloopMode}
+              frameloop={(!active || reducedMotion) && envBaked ? 'demand' : 'always'}
               resize={CANVAS_RESIZE_CONFIG}
-              camera={{ position: [0, 0, HEADING_CAMERA_Z], fov: HEADING_CAMERA_FOV, near: 0.1, far: 100 }}
-              gl={{
-                alpha: true,
-                antialias: true,
-                powerPreference: 'high-performance',
-                toneMapping: THREE.ACESFilmicToneMapping,
-                toneMappingExposure: 1.08,
-              }}
+              camera={{ position: [0, 0, 24], fov: 16.5, near: 0.1, far: 100 }}
+              gl={CHROME_GL_CONFIG}
               style={{ pointerEvents: 'none' }}
-              onCreated={({ gl }) => {
-                gl.domElement.addEventListener(
-                  'webglcontextlost',
-                  (ev) => {
-                    ev.preventDefault()
-                    setWebglReady(false)
-                  },
-                  { once: true },
-                )
-              }}
+              onCreated={bindContextLost(setWebglReady)}
             >
-              <directionalLight position={[4, 7, 10]} intensity={1.6} color="#ffffff" />
-              <directionalLight position={[-6, -2, 8]} intensity={0.85} color="#e8f3ff" />
-              <Suspense fallback={null}>
-                <StudioChromeEnvironment resolution={HEADING_ENV_RESOLUTION} frames={ENV_BAKE_FRAMES} />
-                <SterionChromeWord
-                  title={title}
-                  fontData={fontBundle.fontData}
-                  layout={fontBundle.layout}
-                  pointerRef={pointerRef}
-                  reducedMotion={reducedMotion}
-                  active={active}
-                  onBaked={handleEnvBaked}
-                />
-              </Suspense>
+              <StudioChromeEnvironment resolution={256}>
+                <SterionChromeWord title={title} fontData={fontBundle.fontData} layout={fontBundle.layout} pointerRef={pointerRef} reducedMotion={reducedMotion} active={active} onBaked={handleEnvBaked} />
+              </StudioChromeEnvironment>
             </Canvas>
-          </HeadingCanvasBoundary>
+          </StudioChromeEnvironment>
         </div>
-      ) : showFallback ? (
-        <HeadingFallback title={title} />
-      ) : null}
+      ) : (!webglReady || fontFailed) ? fallback : null}
     </div>
   )
 }
