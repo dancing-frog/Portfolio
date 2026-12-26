@@ -279,7 +279,10 @@ test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and
   assert.ok(html.includes('chrome-heading'))
   assert.ok(html.includes('<h2>Skills</h2>'))
   assert.ok(html.includes('skills-leader-svg'))
+  assert.ok(html.includes('achievements-stage'))
+  assert.ok(html.includes('achievements-chrome-shell'))
   assert.ok(html.includes('section-panel--achievements'))
+  assert.ok(html.includes('<h2>Achievements</h2>'))
   assert.ok(html.includes('section-panel--contact'))
   assert.ok(html.includes('Computer and Communication Engineering undergraduate (2027)'))
   assert.ok(html.includes('B.Tech. in Computer and Communication Engineering'))
@@ -295,6 +298,9 @@ test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and
   assert.ok(html.includes('https://codeforces.com/profile/TunTunMausii'))
   assert.ok(html.includes('mailto:23ucc609@lnmiit.ac.in'))
   assert.ok(html.includes('+91 9350498106'))
+  assert.ok(html.includes('contact-copy-trigger'))
+  assert.ok(html.includes('contact-copy-toast'))
+  assert.ok(html.includes('role="status"'))
   assert.ok(html.includes('https://www.linkedin.com/in/vaibhav-kalani-53b4a4376/'))
   assert.ok(html.includes('class="s6"'))
   assert.ok(html.includes('class="s6-moon"'))
@@ -334,7 +340,7 @@ test('App scroll stage drives canvas bridge crossfade, transform-only space6 cho
   assert.equal(canvas.style.visibility, 'visible')
   assert.ok(drawnCount > 0, 'Expected canvas frame blit during bridge')
 
-  // Scroll into space5 -> space6 transition at 20% (Stage 1 sky wipe active, Achievements stays 100% opaque)
+  // Scroll into space5 -> space6 transition at 20% (Stage 1 sky wipe active, Achievements slides left in lockstep)
   env.setScrollY(4200)
   env.emitWindow('scroll')
   for (let i = 0; i < 50; i += 1) env.advanceFrame(16.67)
@@ -343,13 +349,24 @@ test('App scroll stage drives canvas bridge crossfade, transform-only space6 cho
   assert.equal(space6Node.style.opacity, undefined, 'space6 must never use opacity fading')
   assert.equal(bgs[4].style.visibility, 'visible')
   assert.equal(bgs[4].style.opacity, 1, 'Achievements (space5) must stay 100% opaque under sky wipe')
-  assert.match(s6Layers[0].style.transform, /translate3d\(/)
+  const skyMatch = s6Layers[0].style.transform.match(/^translate3d\(([-\d.]+)%, 0, 0\)$/)
+  const achMatch = secs[4].style.transform.match(/^translate3d\(([-\d.]+)%, 0, 0\)$/)
+  assert.ok(skyMatch, `Expected horizontal sky wipe transform, got ${s6Layers[0].style.transform}`)
+  assert.ok(achMatch, `Expected horizontal Achievements exit transform, got ${secs[4].style.transform}`)
+  const skyX = Number(skyMatch[1])
+  const achX = Number(achMatch[1])
+  assert.equal(secs[4].style.visibility, 'visible')
+  assert.equal(secs[4].style.opacity, 1, 'Achievements must slide cleanly left without opacity fading')
+  assert.ok(achX < 0, `Expected Achievements to slide left (x < 0), got ${achX}%`)
+  assert.ok(Math.abs((skyX - achX) - 100) < 0.01, `Expected Achievements (${achX}%) to track sky edge (${skyX}%)`)
 
   // Scroll to settled Get in Touch (p = 5.0): all 4 stages landed at exact final positions
   env.setScrollY(5000)
   env.emitWindow('scroll')
   for (let i = 0; i < 60; i += 1) env.advanceFrame(16.67)
   assert.equal(bgs[4].style.visibility, 'hidden')
+  assert.equal(secs[4].style.visibility, 'hidden')
+  assert.equal(secs[4].style.pointerEvents, 'none')
   assert.equal(s6Layers[0].style.transform, 'translate3d(0.000%, 0, 0)')
   assert.equal(s6Layers[1].style.transform, 'translate3d(-50.000%, 0.000%, 0)')
   assert.equal(s6Layers[5].style.transform, 'translate3d(calc(-50% + 0.00vw), 0, 0)')
@@ -364,10 +381,56 @@ test('App scroll stage drives canvas bridge crossfade, transform-only space6 cho
   assert.equal(space6Node.style.visibility, 'hidden')
   assert.equal(bgs[4].style.visibility, 'visible')
   assert.equal(bgs[4].style.opacity, 1)
+  assert.equal(secs[4].style.visibility, 'visible')
+  assert.equal(secs[4].style.opacity, 1)
+  assert.equal(secs[4].style.transform, 'translate3d(0.000%, 0, 0)')
+  assert.equal(secs[4].style.pointerEvents, 'auto')
+
+  // Reverse scroll into Skills <-> Achievements bridge (p = 3.5): retains depth zoom for incoming transition
+  env.setScrollY(3500)
+  env.emitWindow('scroll')
+  for (let i = 0; i < 60; i += 1) env.advanceFrame(16.67)
+  assert.equal(secs[4].style.visibility, 'visible')
+  assert.match(secs[4].style.transform, /^scale3d\(/)
 
   harness.unmount()
   assert.equal(env.listeners.get('scroll')?.size ?? 0, 0)
   assert.equal(env.listeners.get('resize')?.size ?? 0, 0)
+})
+
+test('App reduced-motion snaps Achievements and space6 cleanly at the midpoint without black-frame gap', async () => {
+  const env = installBrowserEnv({ reducedMotion: true })
+  const bgs = Array.from({ length: 5 }, () => makeStyleElement('div'))
+  const canvas = makeStyleElement('canvas', { getContext: () => ({ drawImage: () => {} }) })
+  const s6Layers = Array.from({ length: 6 }, () => makeStyleElement('div'))
+  const space6Node = makeStyleElement('div', { children: s6Layers })
+  const secs = Array.from({ length: 6 }, () => makeStyleElement('section'))
+  const stageNode = { children: [...bgs, canvas, space6Node, ...secs] }
+
+  const harness = mountWithEffects(null, [stageNode])
+  const App = await loadComponent('src/App.jsx', harness.fakeReact)
+  App()
+  harness.runEffects()
+
+  // Just below midpoint (p = 4.45): Achievements stays visible and centered before the reduced-motion snap
+  env.setScrollY(4450)
+  env.emitWindow('scroll')
+  for (let i = 0; i < 60; i += 1) env.advanceFrame(16.67)
+  assert.equal(bgs[4].style.visibility, 'visible')
+  assert.equal(secs[4].style.visibility, 'visible')
+  assert.equal(secs[4].style.transform, 'translate3d(0.000%, 0, 0)')
+  assert.equal(s6Layers[0].style.transform, 'translate3d(100.000%, 0, 0)')
+
+  // At midpoint (p = 4.50): Achievements and space5 hide in unison as space6 snaps into place
+  env.setScrollY(4500)
+  env.emitWindow('scroll')
+  for (let i = 0; i < 60; i += 1) env.advanceFrame(16.67)
+  assert.equal(bgs[4].style.visibility, 'hidden')
+  assert.equal(secs[4].style.visibility, 'hidden')
+  assert.equal(secs[4].style.pointerEvents, 'none')
+  assert.equal(s6Layers[0].style.transform, 'translate3d(0.000%, 0, 0)')
+
+  harness.unmount()
 })
 
 test('BlackHoleCursor disables completely on touch/coarse pointer and enables SVG displacement map on Chromium', async () => {
@@ -698,18 +761,23 @@ test('CustomShaderMaterial liquid-chrome configuration extends MeshPhysicalMater
   assert.match(borderSrc, /resize=\{CANVAS_RESIZE_CONFIG\}/)
   const html = renderToStaticMarkup(createElement(ChromeHeroText, { title: 'Vaibhav Kalani, Kalani Vaibhav' }))
 
-  // Single-line 3D chrome heading layout & fallback for About and Skills (zero pill)
+  // Single-line 3D chrome heading layout & fallback for About, Skills, and Achievements (zero pill)
   const sterionBuf = readFileSync(path.join(ROOT_DIR, 'public', 'fonts', 'Sterion.ttf'))
   const { fontData } = parseSterionFont(sterionBuf.buffer.slice(sterionBuf.byteOffset, sterionBuf.byteOffset + sterionBuf.byteLength))
   const skillsHeadingLayout = computeSingleLineLayout(fontData, 'Skills')
   const aboutHeadingLayout = computeSingleLineLayout(fontData, 'About')
+  const achievementsHeadingLayout = computeSingleLineLayout(fontData, 'Achievements')
   assert.ok(skillsHeadingLayout.width > 5 && skillsHeadingLayout.height > 0.9)
   assert.ok(aboutHeadingLayout.width > 5 && aboutHeadingLayout.height > 0.9)
+  assert.ok(achievementsHeadingLayout.width > 12 && achievementsHeadingLayout.height > 0.9)
   const ChromeSectionHeading = await loadComponent('src/ChromeSectionHeading.jsx')
   const headingHtml = renderToStaticMarkup(createElement(ChromeSectionHeading, { title: 'Skills', active: true }))
   assert.ok(headingHtml.includes('<h2>Skills</h2>'))
   assert.ok(headingHtml.includes('chrome-heading-fallback'))
   assert.ok(!headingHtml.includes('skills-diagram-heading'))
+  const achHeadingHtml = renderToStaticMarkup(createElement(ChromeSectionHeading, { title: 'Achievements', active: true }))
+  assert.ok(achHeadingHtml.includes('<h2>Achievements</h2>'))
+  assert.ok(achHeadingHtml.includes('chrome-heading-fallback'))
 
   // 3D beveled metallic border geometry for About panel has finite normals and exact dimensions
   const borderGeom = createChromeBorderGeometry(800, 320, 14)
@@ -801,6 +869,8 @@ test('parseAboutSection extracts summary, highlights, education, and leadership 
 
 test('parseMarkdownSection parses headings, lists, bold, italic, and links across Projects, Skills, Achievements, and Get in Touch', async () => {
   const {
+    copyTextToClipboard,
+    extractCopyableContact,
     parseInlineNodes,
     parseKeyValueList,
     parseMarkdownSection,
@@ -858,6 +928,72 @@ test('parseMarkdownSection parses headings, lists, bold, italic, and links acros
   const structuredContact = parseKeyValueList(rawSections[5])
   assert.equal(structuredContact.rows.filter((r) => r.label).length, 2)
   assert.equal(structuredContact.rows.filter((r) => !r.label).length, 2)
+
+  // Contact click-to-copy extraction & clipboard helper
+  const emailContact = extractCopyableContact(structuredContact.rows[0])
+  const phoneContact = extractCopyableContact(structuredContact.rows[1])
+  assert.deepEqual(emailContact, {
+    kind: 'email',
+    toastMessage: 'Email copied to clipboard',
+    title: 'Click to copy email',
+    displayText: '23ucc609@lnmiit.ac.in',
+    copyText: '23ucc609@lnmiit.ac.in',
+    href: 'mailto:23ucc609@lnmiit.ac.in',
+  })
+  assert.deepEqual(phoneContact, {
+    kind: 'phone',
+    toastMessage: 'Phone number copied to clipboard',
+    title: 'Click to copy phone number',
+    displayText: '+91 9350498106',
+    copyText: '+91 9350498106',
+    href: null,
+  })
+  assert.equal(extractCopyableContact(structuredContact.rows[2]), null)
+  assert.equal(extractCopyableContact({ label: 'Location:', nodes: [{ type: 'text', value: 'Jaipur' }] }), null)
+  assert.equal(extractCopyableContact({ label: 'Email:', nodes: [] }), null)
+
+  assert.equal(await copyTextToClipboard(''), false)
+  let writtenText = ''
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { clipboard: { writeText: async (text) => { writtenText = text } } },
+    configurable: true,
+  })
+  try {
+    assert.equal(await copyTextToClipboard('23ucc609@lnmiit.ac.in'), true)
+    assert.equal(writtenText, '23ucc609@lnmiit.ac.in')
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+  }
+
+  // Fallback execCommand('copy') when navigator.clipboard is unavailable
+  let appended = null
+  let removed = null
+  let selected = false
+  const prevDoc = globalThis.document
+  Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true })
+  globalThis.document = {
+    body: {
+      appendChild: (node) => { appended = node },
+      removeChild: (node) => { removed = node },
+    },
+    createElement: () => ({
+      value: '',
+      style: {},
+      setAttribute: () => { },
+      select: () => { selected = true },
+    }),
+    execCommand: (cmd) => cmd === 'copy',
+  }
+  try {
+    assert.equal(await copyTextToClipboard('+91 9350498106'), true)
+    assert.equal(appended?.value, '+91 9350498106')
+    assert.equal(selected, true)
+    assert.equal(removed, appended)
+  } finally {
+    globalThis.document = prevDoc
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+  }
 })
 
 test('skillsDiagram projects cover anchors accurately and computes non-overlapping bent leader lines', async () => {

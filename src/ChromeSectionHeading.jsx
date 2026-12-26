@@ -6,8 +6,6 @@ import CustomShaderMaterial from 'three-custom-shader-material'
 import { easing } from 'maath'
 import StudioChromeEnvironment from './StudioChromeEnvironment.jsx'
 import {
-  CAMERA_FOV,
-  CAMERA_Z,
   CANVAS_RESIZE_CONFIG,
   CHROME_MATERIAL_PARAMS,
   CHROME_SHADER_CACHE_KEY,
@@ -29,6 +27,8 @@ const STERION_FONT_URL = `${import.meta.env.BASE_URL}fonts/Sterion.ttf`
 const MAX_FRAME_DELTA = 0.05
 const ENV_BAKE_FRAMES = 4
 const HEADING_ENV_RESOLUTION = 256
+const HEADING_CAMERA_Z = 24
+const HEADING_CAMERA_FOV = 16.5
 const HEADING_WIDTH_FIT = 0.9
 const HEADING_HEIGHT_FIT = 0.72
 
@@ -122,12 +122,12 @@ function SterionChromeWord({ title, fontData, layout, pointerRef, reducedMotion,
     syncChromeUniforms(matRefs, { time: elapsed, lockupScale: normalizedSweepScale, sweepEnabled: 1 })
 
     if (groupRef.current) {
-      const idleRotY = Math.sin(elapsed * PARALLAX_CONFIG.idleRotYSpeed) * PARALLAX_CONFIG.idleRotYAmplitude
+      const idleRotY = Math.sin(elapsed * PARALLAX_CONFIG.idleRotYSpeed) * PARALLAX_CONFIG.headingIdleRotYAmplitude
       const idleRotX = Math.cos(elapsed * PARALLAX_CONFIG.idleRotXSpeed) * PARALLAX_CONFIG.idleRotXAmplitude
       const targetRotY = THREE.MathUtils.clamp(
-        pointerRef.current.x * PARALLAX_CONFIG.maxRotationY + idleRotY,
-        -PARALLAX_CONFIG.maxRotationY,
-        PARALLAX_CONFIG.maxRotationY,
+        pointerRef.current.x * PARALLAX_CONFIG.headingMaxRotationY + idleRotY,
+        -PARALLAX_CONFIG.headingMaxRotationY,
+        PARALLAX_CONFIG.headingMaxRotationY,
       )
       const targetRotX = THREE.MathUtils.clamp(
         -pointerRef.current.y * PARALLAX_CONFIG.maxRotationX + idleRotX,
@@ -246,7 +246,7 @@ export default function ChromeSectionHeading({ title, active = true }) {
               dpr={[1, 2]}
               frameloop={frameloopMode}
               resize={CANVAS_RESIZE_CONFIG}
-              camera={{ position: [0, 0, CAMERA_Z], fov: CAMERA_FOV, near: 0.1, far: 100 }}
+              camera={{ position: [0, 0, HEADING_CAMERA_Z], fov: HEADING_CAMERA_FOV, near: 0.1, far: 100 }}
               gl={{
                 alpha: true,
                 antialias: true,

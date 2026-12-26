@@ -8,13 +8,19 @@ import starImg from './assets/star.png'
 import catImg from './assets/cat.png'
 
 const FRAMES = 96, BRIDGES = 4, BG_COUNT = 5, SPACE6_START = 4
-const ABOUT_SECTION_INDEX = 1, PROJECTS_SECTION_INDEX = 2, SKILLS_SECTION_INDEX = 3
+const SPACE6_SKY_END = 0.4, REDUCED_MOTION_SNAP = 0.5
+const TRACKED_SECTION_INDICES = { about: 1, projects: 2, skills: 3, achievements: 4 }
 const SECTION_ACTIVE_ENTER = 0.58, SECTION_ACTIVE_EXIT = 0.92
 const LEAVE = 2.5, ENTER = 0.4, SMOOTH = 14, FADE = 0.06, SNAP_EDGE = 0.18, SNAP_DELAY = 120, EPS = 5e-4
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
 const ease = (t) => t * t * (3 - 2 * t)
 const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3)
 const stageProgress = (t, start, end) => easeOut((t - start) / (end - start))
+const resolveSpace6Progress = (t, reducedMotion) => (reducedMotion ? (t >= REDUCED_MOTION_SNAP ? 1 : 0) : t)
+const resolveSectionActive = (progress, index, wasActive) => {
+  const dist = Math.abs(progress - index)
+  return wasActive ? dist < SECTION_ACTIVE_EXIT : dist < SECTION_ACTIVE_ENTER
+}
 
 const RIM_POINTS =
   '-9.2,428.3 1.3,375.7 31.4,281.5 90.3,191.3 160.2,109.1 250.8,50.4 348.8,5.6 455.3,-11.0 553.9,-13.2 658.8,11.2 759.0,51.4 843.9,118.0 918.3,196.1 964.9,283.2 1000.7,375.2 1010.0,428.3'
@@ -52,16 +58,26 @@ function applyDepthZoom(el, distance) {
   return true
 }
 
-function paintSpace6(sceneEl, t, reducedMotion) {
-  const visible = t > 0
-  sceneEl.style.visibility = visible ? 'visible' : 'hidden'
-  if (!visible) return
+function applyAchievementsExit(el, skyU) {
+  const visible = skyU < 1
+  el.style.visibility = visible ? 'visible' : 'hidden'
+  if (!visible) {
+    el.style.pointerEvents = 'none'
+    return
+  }
+  const offsetX = skyU > 0 ? (-skyU * 100).toFixed(3) : '0.000'
+  Object.assign(el.style, {
+    opacity: 1,
+    transform: `translate3d(${offsetX}%, 0, 0)`,
+    pointerEvents: skyU < 0.5 ? 'auto' : 'none',
+  })
+}
+
+function paintSpace6(sceneEl, progress, skyU) {
   const [skyEl, domeEl, starA, starB, starC, catEl] = sceneEl.children
   const starEls = [starA, starB, starC]
-  const progress = reducedMotion ? (t >= 0.5 ? 1 : 0) : t
 
   // Stage 1 (0% -> 40%): Starry sky wipes horizontally from right to left (no opacity fade)
-  const skyU = stageProgress(progress, 0, 0.4)
   skyEl.style.transform = `translate3d(${((1 - skyU) * 100).toFixed(3)}%, 0, 0)`
 
   // Stage 2 (18% -> 68%): Rotating moon + stationary white polygonal rim glide together from bottom-right
@@ -91,9 +107,12 @@ setTimeout(() => { for (let bi = 1; bi < BRIDGES; bi += 1) loadBridge(bi) }, 150
 export default function App() {
   const stage = useRef(null)
   const heroScrollRef = useRef(0)
-  const [aboutActive, setAboutActive] = useState(false)
-  const [projectsActive, setProjectsActive] = useState(false)
-  const [skillsActive, setSkillsActive] = useState(false)
+  const [activeSections, setActiveSections] = useState({
+    about: false,
+    projects: false,
+    skills: false,
+    achievements: false,
+  })
 
   useEffect(() => {
     const children = [...stage.current.children]
@@ -105,40 +124,21 @@ export default function App() {
     const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)')
     let reducedMotion = reducedQuery.matches
     let raf = 0, prev = 0, snapTimer = 0, drawn = -1, cur = scrollY / innerHeight
-    let aboutWasActive = false
-    let projectsWasActive = false
-    let skillsWasActive = false
+    const prevActive = { about: false, projects: false, skills: false, achievements: false }
 
     const paint = (rawP) => {
       const p = clamp(rawP, 0, sections.length - 1)
       heroScrollRef.current = clamp(p, 0, 1)
 
-      const aboutDist = Math.abs(p - ABOUT_SECTION_INDEX)
-      const nextAboutActive = aboutWasActive
-        ? aboutDist < SECTION_ACTIVE_EXIT
-        : aboutDist < SECTION_ACTIVE_ENTER
-      if (nextAboutActive !== aboutWasActive) {
-        aboutWasActive = nextAboutActive
-        setAboutActive(nextAboutActive)
+      let activeChanged = false
+      for (const [key, idx] of Object.entries(TRACKED_SECTION_INDICES)) {
+        const next = resolveSectionActive(p, idx, prevActive[key])
+        if (next !== prevActive[key]) {
+          prevActive[key] = next
+          activeChanged = true
+        }
       }
-
-      const projectsDist = Math.abs(p - PROJECTS_SECTION_INDEX)
-      const nextProjectsActive = projectsWasActive
-        ? projectsDist < SECTION_ACTIVE_EXIT
-        : projectsDist < SECTION_ACTIVE_ENTER
-      if (nextProjectsActive !== projectsWasActive) {
-        projectsWasActive = nextProjectsActive
-        setProjectsActive(nextProjectsActive)
-      }
-
-      const skillsDist = Math.abs(p - SKILLS_SECTION_INDEX)
-      const nextSkillsActive = skillsWasActive
-        ? skillsDist < SECTION_ACTIVE_EXIT
-        : skillsDist < SECTION_ACTIVE_ENTER
-      if (nextSkillsActive !== skillsWasActive) {
-        skillsWasActive = nextSkillsActive
-        setSkillsActive(nextSkillsActive)
-      }
+      if (activeChanged) setActiveSections({ ...prevActive })
       const bi = Math.floor(p), frac = p - bi
       let showCanvas = false
       if (bi < BRIDGES && frac > 0) {
@@ -154,13 +154,17 @@ export default function App() {
       if (showCanvas) canvas.style.opacity = Math.min(1, frac / FADE, (1 - frac) / FADE)
 
       const space6T = clamp(p - SPACE6_START, 0, 1)
-      paintSpace6(space6El, space6T, reducedMotion)
+      const space6Progress = resolveSpace6Progress(space6T, reducedMotion)
+      const space6SkyU = stageProgress(space6Progress, 0, SPACE6_SKY_END)
+      const space6Visible = space6T > 0
+      space6El.style.visibility = space6Visible ? 'visible' : 'hidden'
+      if (space6Visible) paintSpace6(space6El, space6Progress, space6SkyU)
 
       bgEls.forEach((bg, j) => {
         const d = p - j
         if (j === SPACE6_START && d >= 0) {
           // Keep Achievements (space5) 100% opaque & stationary until space6bg fully wipes over it (40%)
-          const underWipe = space6T < 0.4 && !(reducedMotion && space6T >= 0.5)
+          const underWipe = space6SkyU < 1
           bg.style.visibility = underWipe ? 'visible' : 'hidden'
           if (underWipe) Object.assign(bg.style, { opacity: 1, transform: 'none' })
           return
@@ -176,6 +180,10 @@ export default function App() {
 
       sectionEls.forEach((el, i) => {
         const d = p - i
+        if (i === SPACE6_START && d >= 0) {
+          applyAchievementsExit(el, space6SkyU)
+          return
+        }
         if (applyDepthZoom(el, d)) el.style.pointerEvents = Math.abs(d) < 0.5 ? 'auto' : 'none'
       })
     }
@@ -248,13 +256,13 @@ export default function App() {
             {i === 0 ? (
               <ChromeHeroText title={s.title} scrollProgressRef={heroScrollRef} />
             ) : s.id === 'about-and-education' ? (
-              <AboutSection title={s.title} markdown={s.raw} active={aboutActive} />
+              <AboutSection title={s.title} markdown={s.raw} active={activeSections.about} />
             ) : (
               <MarkdownSection
                 id={s.id}
                 title={s.title}
                 markdown={s.raw}
-                active={s.id === 'projects' ? projectsActive : s.id === 'skills' ? skillsActive : true}
+                active={activeSections[s.id] ?? true}
               />
             )}
           </section>

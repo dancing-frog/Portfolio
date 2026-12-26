@@ -160,3 +160,65 @@ export function parseKeyValueList(markdownBlock) {
 
   return { title, rows }
 }
+
+const COPYABLE_CONTACT_CONFIG = Object.freeze({
+  email: { kind: 'email', toastMessage: 'Email copied to clipboard', title: 'Click to copy email' },
+  phone: { kind: 'phone', toastMessage: 'Phone number copied to clipboard', title: 'Click to copy phone number' },
+})
+
+export function extractCopyableContact(row) {
+  const key = (row?.label ?? '').replace(/:$/, '').trim().toLowerCase()
+  const config = COPYABLE_CONTACT_CONFIG[key]
+  if (!config) return null
+
+  const nodes = row?.nodes ?? []
+  const linkNode = nodes.find((n) => n.type === 'link')
+  const displayText = (linkNode ? linkNode.label : nodesToPlainText(nodes)).trim()
+  const copyText = (
+    linkNode && /^mailto:/i.test(linkNode.href)
+      ? linkNode.href.replace(/^mailto:/i, '')
+      : displayText
+  ).trim()
+
+  if (!copyText) return null
+  return {
+    ...config,
+    displayText: displayText || copyText,
+    copyText,
+    href: linkNode?.href ?? null,
+  }
+}
+
+export async function copyTextToClipboard(text) {
+  if (!text) return false
+  if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // Fall through to legacy textarea copy fallback when Clipboard API is restricted
+    }
+  }
+  if (typeof document === 'undefined' || !document.body || typeof document.execCommand !== 'function') {
+    return false
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', '')
+  Object.assign(textarea.style, {
+    position: 'fixed',
+    top: '-9999px',
+    left: '-9999px',
+    opacity: '0',
+  })
+  document.body.appendChild(textarea)
+  textarea.select()
+  let copied = false
+  try {
+    copied = document.execCommand('copy')
+  } catch {
+    copied = false
+  }
+  document.body.removeChild(textarea)
+  return copied
+}

@@ -114,7 +114,7 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
 
 .section-panel--about { width: min(100%, 50rem); }
 .section-panel--achievements { width: min(100%, 48rem); }
-.section-panel--contact { width: min(100%, 34rem); }
+.section-panel--contact { width: 100%; }
 
 .section-header {
   padding-bottom: clamp(0.65rem, 1.5dvh, 0.95rem);
@@ -202,8 +202,8 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
   font-weight: 600;
 }
 
-/* About and Education — frameless 3D chrome heading + parallax frosted panel with 3D liquid-chrome border */
-.about-stage {
+/* Shared 3D chrome heading + parallax frosted panel with 3D liquid-chrome border (About & Achievements) */
+.chrome-panel-stage {
   position: relative;
   width: 100%;
   height: 100%;
@@ -215,7 +215,7 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
   text-align: left;
 }
 
-.about-stage-header {
+.chrome-panel-header {
   position: absolute;
   top: clamp(4.9rem, 10.8dvh, 6.8rem);
   left: 50%;
@@ -224,31 +224,49 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
   pointer-events: none;
 }
 
+.chrome-panel-header .chrome-heading {
+  height: clamp(4.2rem, 10.6dvh, 6.4rem);
+}
+
 .about-stage-header .chrome-heading {
   width: min(78vw, 26rem);
-  height: clamp(4.2rem, 10.6dvh, 6.4rem);
 }
 
 .about-stage-header .chrome-heading-fallback {
   font-size: clamp(2rem, 3.6vw, 3rem);
 }
 
-.about-chrome-shell {
+.achievements-stage-header .chrome-heading {
+  width: min(92vw, 54rem);
+}
+
+.achievements-stage-header .chrome-heading-fallback {
+  font-size: clamp(1.35rem, 3.4vw, 2.85rem);
+}
+
+.chrome-panel-shell {
   position: relative;
-  width: min(100%, 50rem);
   will-change: transform;
 }
 
-.about-chrome-shell .section-panel--about {
+.about-chrome-shell {
+  width: min(100%, 50rem);
+}
+
+.achievements-chrome-shell {
+  width: min(100%, 48rem);
+}
+
+.chrome-panel-shell .section-panel {
   width: 100%;
   border-color: rgba(255, 255, 255, 0.08);
 }
 
-.about-chrome-shell--fallback .section-panel--about {
+.chrome-panel-shell--fallback .section-panel {
   border: 2px solid rgba(226, 232, 242, 0.45);
 }
 
-.about-chrome-border-wrap {
+.chrome-border-wrap {
   position: absolute;
   inset: -12px;
   pointer-events: none;
@@ -709,6 +727,11 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
 }
 
 /* Get in Touch */
+.contact-card-wrap {
+  position: relative;
+  width: min(100%, 34rem);
+}
+
 .contact-list {
   margin: 0;
   display: flex;
@@ -740,6 +763,64 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
   overflow-wrap: anywhere;
 }
 
+.contact-copy-trigger {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.contact-copy-toast {
+  position: absolute;
+  top: calc(100% + 0.75rem);
+  left: 50%;
+  transform: translate(-50%, 6px);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.46rem 0.88rem;
+  border-radius: 999px;
+  background: rgba(11, 13, 18, 0.92);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+  color: #f4f7fb;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.2s;
+}
+
+.contact-copy-toast--visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+}
+
+.contact-copy-toast-icon {
+  width: 0.92rem;
+  height: 0.92rem;
+  flex: none;
+  color: #7bf0c4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .contact-copy-toast,
+  .contact-copy-toast--visible {
+    transform: translate(-50%, 0);
+    transition: none;
+  }
+}
+
 .contact-links {
   margin: 0;
   display: flex;
@@ -748,11 +829,11 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
 }
 
 @media (max-width: 720px) {
-  .about-stage {
+  .chrome-panel-stage {
     padding: clamp(8.4rem, 18.5dvh, 10.5rem) 0.9rem 1rem;
   }
 
-  .about-stage-header {
+  .chrome-panel-header {
     top: clamp(4.1rem, 8.8dvh, 5.2rem);
   }
 
@@ -817,12 +898,12 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
 }
 
 @media (max-height: 700px) {
-  .about-stage {
+  .chrome-panel-stage {
     padding-top: clamp(7.8rem, 18dvh, 9.4rem);
     padding-bottom: 0.85rem;
   }
 
-  .about-stage-header {
+  .chrome-panel-header {
     top: clamp(3.9rem, 8.2dvh, 4.8rem);
   }
 

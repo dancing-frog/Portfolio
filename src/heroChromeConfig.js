@@ -37,10 +37,12 @@ export const CHROME_MATERIAL_PARAMS = Object.freeze({
 })
 
 export const PARALLAX_CONFIG = Object.freeze({
-  maxRotationY: 0.24,
+  maxRotationY: 0.18,
   maxRotationX: 0.14,
+  headingMaxRotationY: 0.13,
+  headingIdleRotYAmplitude: 0.03,
   rotationSmoothTime: 0.16,
-  idleRotYAmplitude: 0.048,
+  idleRotYAmplitude: 0.042,
   idleRotXAmplitude: 0.026,
   idleRotYSpeed: 0.72,
   idleRotXSpeed: 0.54,
@@ -49,9 +51,9 @@ export const PARALLAX_CONFIG = Object.freeze({
   idleFloatSpeed: 0.9,
   line1BaseZ: 0.26,
   line2BaseZ: -0.26,
-  line1PointerX: 0.46,
+  line1PointerX: 0.32,
   line1PointerY: 0.28,
-  line2PointerX: 0.18,
+  line2PointerX: 0.13,
   line2PointerY: 0.11,
   line1SmoothTime: 0.16,
   line2SmoothTime: 0.22,

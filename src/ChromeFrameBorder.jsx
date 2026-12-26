@@ -149,7 +149,7 @@ export default function ChromeFrameBorder({ width, height, pointerRef, active = 
   const frameloopMode = (!active || reducedMotion) && envBaked ? 'demand' : 'always'
 
   return (
-    <div className="about-chrome-border-wrap" aria-hidden="true">
+    <div className="chrome-border-wrap" aria-hidden="true">
       <BorderCanvasBoundary>
         <Canvas
           orthographic
