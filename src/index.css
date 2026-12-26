@@ -202,7 +202,59 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
   font-weight: 600;
 }
 
-/* About and Education */
+/* About and Education — frameless 3D chrome heading + parallax frosted panel with 3D liquid-chrome border */
+.about-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: 100dvh;
+  padding: clamp(9.5rem, 20.5dvh, 13rem) clamp(1.1rem, 4vw, 3rem) clamp(1.5rem, 4dvh, 2.5rem);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  text-align: left;
+}
+
+.about-stage-header {
+  position: absolute;
+  top: clamp(4.9rem, 10.8dvh, 6.8rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.about-stage-header .chrome-heading {
+  width: min(78vw, 26rem);
+  height: clamp(4.2rem, 10.6dvh, 6.4rem);
+}
+
+.about-stage-header .chrome-heading-fallback {
+  font-size: clamp(2rem, 3.6vw, 3rem);
+}
+
+.about-chrome-shell {
+  position: relative;
+  width: min(100%, 50rem);
+  will-change: transform;
+}
+
+.about-chrome-shell .section-panel--about {
+  width: 100%;
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.about-chrome-shell--fallback .section-panel--about {
+  border: 2px solid rgba(226, 232, 242, 0.45);
+}
+
+.about-chrome-border-wrap {
+  position: absolute;
+  inset: -12px;
+  pointer-events: none;
+  z-index: 2;
+}
+
 .about-bio {
   display: flex;
   flex-direction: column;
@@ -696,6 +748,14 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
 }
 
 @media (max-width: 720px) {
+  .about-stage {
+    padding: clamp(8.4rem, 18.5dvh, 10.5rem) 0.9rem 1rem;
+  }
+
+  .about-stage-header {
+    top: clamp(4.1rem, 8.8dvh, 5.2rem);
+  }
+
   .section-frame {
     padding: 4rem 0.9rem 1rem;
   }
@@ -757,6 +817,15 @@ h1 { margin: 0; font-size: clamp(2rem, 6vw, 5rem); }
 }
 
 @media (max-height: 700px) {
+  .about-stage {
+    padding-top: clamp(7.8rem, 18dvh, 9.4rem);
+    padding-bottom: 0.85rem;
+  }
+
+  .about-stage-header {
+    top: clamp(3.9rem, 8.2dvh, 4.8rem);
+  }
+
   .section-frame {
     padding-top: 3.75rem;
     padding-bottom: 0.85rem;

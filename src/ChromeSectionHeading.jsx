@@ -60,7 +60,6 @@ function SterionChromeWord({ title, fontData, layout, pointerRef, reducedMotion,
   const groupRef = useRef(null)
   const meshRef = useRef(null)
   const matRef = useRef(null)
-  const elapsedRef = useRef(0)
   const bakeFramesRef = useRef(0)
   const bakedRef = useRef(false)
 
@@ -87,7 +86,6 @@ function SterionChromeWord({ title, fontData, layout, pointerRef, reducedMotion,
   useEffect(() => {
     const matRefs = [matRef]
     if (reducedMotion) {
-      elapsedRef.current = 0
       syncChromeUniforms(matRefs, { time: 0, lockupScale: normalizedSweepScale, sweepEnabled: 0 })
       if (groupRef.current) groupRef.current.rotation.set(0, 0, 0)
     } else {
@@ -120,8 +118,7 @@ function SterionChromeWord({ title, fontData, layout, pointerRef, reducedMotion,
       return
     }
 
-    elapsedRef.current += delta
-    const elapsed = elapsedRef.current
+    const elapsed = performance.now() * 0.001
     syncChromeUniforms(matRefs, { time: elapsed, lockupScale: normalizedSweepScale, sweepEnabled: 1 })
 
     if (groupRef.current) {

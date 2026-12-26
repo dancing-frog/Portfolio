@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { FontLoader, TTFLoader, TextGeometry } from 'three-stdlib'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -269,12 +270,79 @@ function measureTextAdvance(fontData, text, size, letterSpacing) {
 
 // 20 deg smooths all 10 curved bevel rings (~9 deg/step) while keeping flat caps (21.4 deg edge) free of earcut banding
 export const BEVEL_CREASE_ANGLE = (20 * Math.PI) / 180
+const BORDER_CREASE_ANGLE = (65 * Math.PI) / 180
+export const CHROME_BORDER_BLEED_PX = 12
 
 export function smoothBevelNormals(geometry, creaseAngle = BEVEL_CREASE_ANGLE) {
   const smoothed = toCreasedNormals(geometry, creaseAngle)
   smoothed.computeBoundingBox()
   smoothed.computeBoundingSphere()
   smoothed.userData.creasedNormalsApplied = true
+  return smoothed
+}
+
+function createRoundedRectPath(width, height, radius, clockwise) {
+  const hw = width / 2
+  const hh = height / 2
+  const cr = Math.max(1, Math.min(radius, hw * 0.45, hh * 0.45))
+  const path = new THREE.Path()
+
+  if (!clockwise) {
+    path.moveTo(-hw + cr, -hh)
+    path.lineTo(hw - cr, -hh)
+    path.absarc(hw - cr, -hh + cr, cr, -Math.PI / 2, 0, false)
+    path.lineTo(hw, hh - cr)
+    path.absarc(hw - cr, hh - cr, cr, 0, Math.PI / 2, false)
+    path.lineTo(-hw + cr, hh)
+    path.absarc(-hw + cr, hh - cr, cr, Math.PI / 2, Math.PI, false)
+    path.lineTo(-hw, -hh + cr)
+    path.absarc(-hw + cr, -hh + cr, cr, Math.PI, Math.PI * 1.5, false)
+  } else {
+    path.moveTo(-hw + cr, -hh)
+    path.absarc(-hw + cr, -hh + cr, cr, Math.PI * 1.5, Math.PI, true)
+    path.lineTo(-hw, hh - cr)
+    path.absarc(-hw + cr, hh - cr, cr, Math.PI, Math.PI / 2, true)
+    path.lineTo(hw - cr, hh)
+    path.absarc(hw - cr, hh - cr, cr, Math.PI / 2, 0, true)
+    path.lineTo(hw, -hh + cr)
+    path.absarc(hw - cr, -hh + cr, cr, 0, -Math.PI / 2, true)
+    path.lineTo(-hw + cr, -hh)
+  }
+
+  return path
+}
+
+export function createChromeBorderGeometry(width, height, radius = 14) {
+  const safeW = Math.max(64, width)
+  const safeH = Math.max(64, height)
+  const coreHalfThick = 0.6
+  const outerPath = createRoundedRectPath(
+    safeW + coreHalfThick * 2,
+    safeH + coreHalfThick * 2,
+    radius + coreHalfThick,
+    false,
+  )
+  const shape = new THREE.Shape(outerPath.getPoints(20))
+  shape.holes.push(
+    createRoundedRectPath(
+      safeW - coreHalfThick * 2,
+      safeH - coreHalfThick * 2,
+      Math.max(2, radius - coreHalfThick),
+      true,
+    ),
+  )
+
+  const extruded = new THREE.ExtrudeGeometry(shape, {
+    depth: 4,
+    bevelEnabled: true,
+    bevelThickness: 9,
+    bevelSize: 4.6,
+    bevelSegments: 12,
+    curveSegments: 20,
+  })
+  extruded.translate(0, 0, -2)
+  const smoothed = smoothBevelNormals(extruded, BORDER_CREASE_ANGLE)
+  extruded.dispose()
   return smoothed
 }
 

@@ -8,7 +8,7 @@ import starImg from './assets/star.png'
 import catImg from './assets/cat.png'
 
 const FRAMES = 96, BRIDGES = 4, BG_COUNT = 5, SPACE6_START = 4
-const PROJECTS_SECTION_INDEX = 2, SKILLS_SECTION_INDEX = 3
+const ABOUT_SECTION_INDEX = 1, PROJECTS_SECTION_INDEX = 2, SKILLS_SECTION_INDEX = 3
 const SECTION_ACTIVE_ENTER = 0.58, SECTION_ACTIVE_EXIT = 0.92
 const LEAVE = 2.5, ENTER = 0.4, SMOOTH = 14, FADE = 0.06, SNAP_EDGE = 0.18, SNAP_DELAY = 120, EPS = 5e-4
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
@@ -91,6 +91,7 @@ setTimeout(() => { for (let bi = 1; bi < BRIDGES; bi += 1) loadBridge(bi) }, 150
 export default function App() {
   const stage = useRef(null)
   const heroScrollRef = useRef(0)
+  const [aboutActive, setAboutActive] = useState(false)
   const [projectsActive, setProjectsActive] = useState(false)
   const [skillsActive, setSkillsActive] = useState(false)
 
@@ -104,12 +105,22 @@ export default function App() {
     const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)')
     let reducedMotion = reducedQuery.matches
     let raf = 0, prev = 0, snapTimer = 0, drawn = -1, cur = scrollY / innerHeight
+    let aboutWasActive = false
     let projectsWasActive = false
     let skillsWasActive = false
 
     const paint = (rawP) => {
       const p = clamp(rawP, 0, sections.length - 1)
       heroScrollRef.current = clamp(p, 0, 1)
+
+      const aboutDist = Math.abs(p - ABOUT_SECTION_INDEX)
+      const nextAboutActive = aboutWasActive
+        ? aboutDist < SECTION_ACTIVE_EXIT
+        : aboutDist < SECTION_ACTIVE_ENTER
+      if (nextAboutActive !== aboutWasActive) {
+        aboutWasActive = nextAboutActive
+        setAboutActive(nextAboutActive)
+      }
 
       const projectsDist = Math.abs(p - PROJECTS_SECTION_INDEX)
       const nextProjectsActive = projectsWasActive
@@ -237,7 +248,7 @@ export default function App() {
             {i === 0 ? (
               <ChromeHeroText title={s.title} scrollProgressRef={heroScrollRef} />
             ) : s.id === 'about-and-education' ? (
-              <AboutSection title={s.title} markdown={s.raw} />
+              <AboutSection title={s.title} markdown={s.raw} active={aboutActive} />
             ) : (
               <MarkdownSection
                 id={s.id}

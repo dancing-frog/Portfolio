@@ -268,7 +268,9 @@ test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and
   assert.ok(html.includes('<canvas class="bg" width="1280" height="720"></canvas>'))
   assert.ok(html.includes('<h1>Vaibhav Kalani, Kalani Vaibhav</h1>'))
   assert.ok(html.includes('about-stage'))
+  assert.ok(html.includes('about-chrome-shell'))
   assert.ok(html.includes('section-panel--about'))
+  assert.ok(html.includes('<h2>About</h2>'))
   assert.ok(html.includes('projects-meteors-stage'))
   assert.ok(html.includes('<h2>Projects</h2>'))
   assert.ok(html.includes('/assets/meteor.png'))
@@ -279,7 +281,6 @@ test('App static markup renders 6 portfolio sections, 5 backgrounds, canvas, and
   assert.ok(html.includes('skills-leader-svg'))
   assert.ok(html.includes('section-panel--achievements'))
   assert.ok(html.includes('section-panel--contact'))
-  assert.ok(html.includes('About and Education</h2>'))
   assert.ok(html.includes('Computer and Communication Engineering undergraduate (2027)'))
   assert.ok(html.includes('B.Tech. in Computer and Communication Engineering'))
   assert.ok(html.includes('LNMIIT, Rajasthan'))
@@ -624,6 +625,7 @@ test('CustomShaderMaterial liquid-chrome configuration extends MeshPhysicalMater
     CHROME_SWEEP_PATCH_MAP,
     CHROME_SWEEP_VERTEX_SHADER,
     computeSingleLineLayout,
+    createChromeBorderGeometry,
     createChromeSweepUniforms,
     parseSterionFont,
   } = await import('../src/heroChromeConfig.js')
@@ -690,20 +692,39 @@ test('CustomShaderMaterial liquid-chrome configuration extends MeshPhysicalMater
   assert.equal(CANVAS_RESIZE_CONFIG.offsetSize, true, 'Canvas resize must use untransformed offsetSize under CSS scale3d zoom')
   const heroSrc = readFileSync(path.join(ROOT_DIR, 'src', 'ChromeHeroText.jsx'), 'utf8')
   const headingSrc = readFileSync(path.join(ROOT_DIR, 'src', 'ChromeSectionHeading.jsx'), 'utf8')
+  const borderSrc = readFileSync(path.join(ROOT_DIR, 'src', 'ChromeFrameBorder.jsx'), 'utf8')
   assert.match(heroSrc, /resize=\{CANVAS_RESIZE_CONFIG\}/)
   assert.match(headingSrc, /resize=\{CANVAS_RESIZE_CONFIG\}/)
+  assert.match(borderSrc, /resize=\{CANVAS_RESIZE_CONFIG\}/)
   const html = renderToStaticMarkup(createElement(ChromeHeroText, { title: 'Vaibhav Kalani, Kalani Vaibhav' }))
 
-  // Single-line 3D chrome heading layout & fallback for Skills (zero pill)
+  // Single-line 3D chrome heading layout & fallback for About and Skills (zero pill)
   const sterionBuf = readFileSync(path.join(ROOT_DIR, 'public', 'fonts', 'Sterion.ttf'))
   const { fontData } = parseSterionFont(sterionBuf.buffer.slice(sterionBuf.byteOffset, sterionBuf.byteOffset + sterionBuf.byteLength))
   const skillsHeadingLayout = computeSingleLineLayout(fontData, 'Skills')
+  const aboutHeadingLayout = computeSingleLineLayout(fontData, 'About')
   assert.ok(skillsHeadingLayout.width > 5 && skillsHeadingLayout.height > 0.9)
+  assert.ok(aboutHeadingLayout.width > 5 && aboutHeadingLayout.height > 0.9)
   const ChromeSectionHeading = await loadComponent('src/ChromeSectionHeading.jsx')
   const headingHtml = renderToStaticMarkup(createElement(ChromeSectionHeading, { title: 'Skills', active: true }))
   assert.ok(headingHtml.includes('<h2>Skills</h2>'))
   assert.ok(headingHtml.includes('chrome-heading-fallback'))
   assert.ok(!headingHtml.includes('skills-diagram-heading'))
+
+  // 3D beveled metallic border geometry for About panel has finite normals and exact dimensions
+  const borderGeom = createChromeBorderGeometry(800, 320, 14)
+  borderGeom.computeBoundingBox()
+  const bb = borderGeom.boundingBox
+  assert.ok(bb.max.x - bb.min.x > 808 && bb.max.x - bb.min.x < 814)
+  assert.ok(bb.max.y - bb.min.y > 328 && bb.max.y - bb.min.y < 334)
+  const bPos = borderGeom.attributes.position
+  const bNorm = borderGeom.attributes.normal
+  assert.ok(bPos.count > 1000)
+  for (let i = 0; i < bPos.count; i += 1) {
+    assert.ok(Number.isFinite(bPos.getX(i)) && Number.isFinite(bPos.getY(i)) && Number.isFinite(bPos.getZ(i)))
+    assert.ok(Number.isFinite(bNorm.getX(i)) && Number.isFinite(bNorm.getY(i)) && Number.isFinite(bNorm.getZ(i)))
+  }
+  borderGeom.dispose()
   assert.ok(html.includes('class="sr-only"'))
   assert.ok(html.includes('<h1>Vaibhav Kalani, Kalani Vaibhav</h1>'))
   assert.ok(html.includes('class="hero-fallback"'))
